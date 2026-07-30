@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from PyQt6 import QtWidgets, QtCore, QtGui
+from pathlib import Path
 from typing import Optional
 import numpy as np
 import wave
@@ -52,7 +53,7 @@ class FallbackSimulatedSDR:
     def set_sample_rate(self, sample_rate: float):
         self._sample_rate = float(sample_rate)
 
-    def read_samples(self, n: int = 8192):
+    def read_samples(self, n: int = 4096):
         t = np.arange(n)
         audio = np.sin(2 * np.pi * 0.002 * t)
         phase = np.cumsum(0.035 + 0.010 * audio)
@@ -133,8 +134,8 @@ class FlatSpectrumWidget(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        self.setMinimumHeight(90)
-        self.setMaximumHeight(105)
+        self.setMinimumHeight(82)
+        self.setMaximumHeight(94)
         self.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Fixed,
@@ -151,7 +152,7 @@ class FlatSpectrumWidget(QtWidgets.QWidget):
             if samples.size < 8:
                 return
 
-            n = min(samples.size, 2048)
+            n = min(samples.size, 1024)
             samples = samples[:n]
 
             window = np.hanning(n)
@@ -282,12 +283,20 @@ class SDRPanel(QtWidgets.QWidget):
         self.audio_queue = []
         self.audio_phase = 0.0
 
+        self.squelch_enabled = True
+        self.squelch_threshold_dbfs = -55
+
+        self.auto_record_folder: Optional[Path] = None
+        self.auto_recording = False
+        self.auto_iq_chunks = []
+        self.auto_audio_chunks = []
+
         self._spec_timer = QtCore.QTimer(self)
-        self._spec_timer.setInterval(120)
+        self._spec_timer.setInterval(220)
         self._spec_timer.timeout.connect(self._update_samples_and_spectrum)
 
         self._audio_timer = QtCore.QTimer(self)
-        self._audio_timer.setInterval(35)
+        self._audio_timer.setInterval(45)
         self._audio_timer.timeout.connect(self._audio_tick)
 
         self._build_ui()
@@ -301,6 +310,84 @@ class SDRPanel(QtWidgets.QWidget):
             QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter
         )
         return label
+
+    def _basic_slider_qss(self) -> str:
+        if _is_light_theme():
+            return """
+            QSlider::groove:horizontal {
+                height: 4px;
+                background: #CFCFCF;
+                border: none;
+            }
+
+            QSlider::sub-page:horizontal {
+                background: #9A9A9A;
+                border: none;
+            }
+
+            QSlider::add-page:horizontal {
+                background: #E2E2E2;
+                border: none;
+            }
+
+            QSlider::handle:horizontal {
+                background: #F7F7F7;
+                border: 1px solid #777777;
+                width: 12px;
+                height: 12px;
+                margin: -5px 0;
+            }
+
+            QCheckBox::indicator {
+                width: 13px;
+                height: 13px;
+                background: #FFFFFF;
+                border: 1px solid #777777;
+            }
+
+            QCheckBox::indicator:checked {
+                background: #9A9A9A;
+                border: 1px solid #555555;
+            }
+            """
+
+        return """
+        QSlider::groove:horizontal {
+            height: 4px;
+            background: #555555;
+            border: none;
+        }
+
+        QSlider::sub-page:horizontal {
+            background: #AAAAAA;
+            border: none;
+        }
+
+        QSlider::add-page:horizontal {
+            background: #333333;
+            border: none;
+        }
+
+        QSlider::handle:horizontal {
+            background: #D0D0D0;
+            border: 1px solid #777777;
+            width: 12px;
+            height: 12px;
+            margin: -5px 0;
+        }
+
+        QCheckBox::indicator {
+            width: 13px;
+            height: 13px;
+            background: #202020;
+            border: 1px solid #888888;
+        }
+
+        QCheckBox::indicator:checked {
+            background: #BDBDBD;
+            border: 1px solid #AAAAAA;
+        }
+        """
 
     def _build_ui(self):
         main_layout = QtWidgets.QVBoxLayout(self)
@@ -322,6 +409,7 @@ class SDRPanel(QtWidgets.QWidget):
 
         self.device_combo = QtWidgets.QComboBox()
         self.device_combo.setMinimumHeight(20)
+        self.device_combo.currentTextChanged.connect(self._on_backend_changed)
 
         self.refresh_btn = QtWidgets.QPushButton("Refresh")
         self.refresh_btn.setFixedHeight(20)
@@ -370,6 +458,32 @@ class SDRPanel(QtWidgets.QWidget):
         self.signal_meter.setValue(-100)
         self.signal_meter.setFormat("RSSI: %v dBFS")
         self.signal_meter.setFixedHeight(15)
+
+        self.squelch_chk = QtWidgets.QCheckBox("On")
+        self.squelch_chk.setChecked(True)
+        self.squelch_chk.setFixedHeight(20)
+        self.squelch_chk.toggled.connect(self._on_squelch_enabled_changed)
+
+        self.squelch_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.squelch_slider.setRange(-100, 0)
+        self.squelch_slider.setValue(-55)
+        self.squelch_slider.setFixedHeight(20)
+        self.squelch_slider.setMinimumWidth(90)
+        self.squelch_slider.valueChanged.connect(self._on_squelch_threshold_changed)
+
+        self.squelch_value_label = QtWidgets.QLabel("-55 dB")
+        self.squelch_value_label.setFixedWidth(46)
+
+        squelch_row = QtWidgets.QHBoxLayout()
+        squelch_row.setContentsMargins(0, 0, 0, 0)
+        squelch_row.setSpacing(5)
+        squelch_row.addWidget(self.squelch_chk, 0)
+        squelch_row.addWidget(self.squelch_slider, 1)
+        squelch_row.addWidget(self.squelch_value_label, 0)
+
+        self.squelch_widget = QtWidgets.QWidget()
+        self.squelch_widget.setLayout(squelch_row)
+        self.squelch_widget.setStyleSheet(self._basic_slider_qss())
 
         self.start_btn = QtWidgets.QPushButton("Start Device")
         self.start_btn.setCheckable(True)
@@ -421,6 +535,7 @@ class SDRPanel(QtWidgets.QWidget):
             ("GQRX port:", self.gqrx_port),
             ("Bandwidth:", self.bandwidth_spin),
             ("Signal:", self.signal_meter),
+            ("Squelch:", self.squelch_widget),
         ]
 
         for row, (label_text, widget) in enumerate(rows):
@@ -457,8 +572,16 @@ class SDRPanel(QtWidgets.QWidget):
         main_layout.addWidget(panel)
         add_info_icon(panel, panel.property("info_text"))
 
+    def refresh_theme_styles(self):
+        try:
+            self.squelch_widget.setStyleSheet(self._basic_slider_qss())
+            self.update()
+        except Exception:
+            pass
+
     def _refresh(self):
         current = self.device_combo.currentText()
+        self.device_combo.blockSignals(True)
         self.device_combo.clear()
 
         if list_soapy_devices is not None:
@@ -480,6 +603,9 @@ class SDRPanel(QtWidgets.QWidget):
 
             if idx >= 0:
                 self.device_combo.setCurrentIndex(idx)
+
+        self.device_combo.blockSignals(False)
+        self._on_backend_changed(self.device_combo.currentText())
 
     def _on_backend_changed(self, txt: str):
         is_gqrx = txt == "GQRX (external)"
@@ -554,6 +680,11 @@ class SDRPanel(QtWidgets.QWidget):
         except Exception:
             pass
 
+        try:
+            self.stop_auto_recording()
+        except Exception:
+            pass
+
         if self.sdr is not None:
             try:
                 self.sdr.stop()
@@ -587,7 +718,7 @@ class SDRPanel(QtWidgets.QWidget):
         except Exception:
             pass
 
-    def _read_samples(self, n: int = 8192):
+    def _read_samples(self, n: int = 4096):
         if self.sdr is None:
             return self._make_fake_iq(n)
 
@@ -606,7 +737,7 @@ class SDRPanel(QtWidgets.QWidget):
 
         return self._make_fake_iq(n)
 
-    def _make_fake_iq(self, n: int = 8192):
+    def _make_fake_iq(self, n: int = 4096):
         t = np.arange(n)
         audio = np.sin(2 * np.pi * 0.0025 * t)
         phase = np.cumsum(0.04 + 0.012 * audio)
@@ -616,7 +747,7 @@ class SDRPanel(QtWidgets.QWidget):
 
     def _update_samples_and_spectrum(self):
         try:
-            samples = self._read_samples(8192)
+            samples = self._read_samples(4096)
             self.last_samples = samples
 
             center = float(self.freq_spin.value())
@@ -640,8 +771,33 @@ class SDRPanel(QtWidgets.QWidget):
             dbfs = max(-100, min(0, dbfs))
             self.signal_meter.setValue(dbfs)
 
+            if self.auto_recording:
+                self._append_auto_iq(samples)
+
         except Exception:
             pass
+
+    def _on_squelch_enabled_changed(self, checked: bool):
+        self.squelch_enabled = bool(checked)
+
+    def _on_squelch_threshold_changed(self, value: int):
+        self.squelch_threshold_dbfs = int(value)
+        self.squelch_value_label.setText(f"{int(value)} dB")
+
+    def _current_rssi_dbfs(self) -> int:
+        try:
+            return int(self.signal_meter.value())
+        except Exception:
+            return -100
+
+    def _is_audio_squelched(self) -> bool:
+        if not self.squelch_enabled:
+            return False
+
+        if self.device_combo.currentText() == "Simulated":
+            return False
+
+        return self._current_rssi_dbfs() < self.squelch_threshold_dbfs
 
     def _on_audio_toggle(self, checked: bool):
         if checked:
@@ -739,7 +895,16 @@ class SDRPanel(QtWidgets.QWidget):
                 samples = self.last_samples
 
                 if samples is None or len(samples) < 16:
-                    samples = self._read_samples(8192)
+                    samples = self._read_samples(4096)
+
+                if self._is_audio_squelched():
+                    audio = np.zeros(2048, dtype=np.float32)
+                    self.audio_queue.append(audio)
+
+                    if len(self.audio_queue) > 8:
+                        self.audio_queue = self.audio_queue[-4:]
+
+                    return
 
                 audio = self._demodulate_audio(samples, mode)
 
@@ -750,10 +915,13 @@ class SDRPanel(QtWidgets.QWidget):
             audio = self._normalize_audio(audio)
             self.last_audio = audio.copy()
 
+            if self.auto_recording:
+                self._append_auto_audio(audio)
+
             self.audio_queue.append(audio)
 
-            if len(self.audio_queue) > 12:
-                self.audio_queue = self.audio_queue[-6:]
+            if len(self.audio_queue) > 10:
+                self.audio_queue = self.audio_queue[-5:]
 
         except Exception:
             pass
@@ -879,13 +1047,7 @@ class SDRPanel(QtWidgets.QWidget):
         try:
             audio = np.asarray(self.last_audio, dtype=np.float32)
             audio = self._normalize_audio(audio)
-            audio16 = (audio * 32767.0).astype(np.int16)
-
-            with wave.open(fn, "wb") as wav:
-                wav.setnchannels(1)
-                wav.setsampwidth(2)
-                wav.setframerate(self.audio_fs)
-                wav.writeframes(audio16.tobytes())
+            self._write_wav(Path(fn), audio)
 
         except Exception as e:
             QtWidgets.QMessageBox.warning(
@@ -893,6 +1055,82 @@ class SDRPanel(QtWidgets.QWidget):
                 "Save Audio Error",
                 str(e),
             )
+
+    def _write_wav(self, path: Path, audio):
+        audio = np.asarray(audio, dtype=np.float32)
+        audio = np.clip(audio, -1.0, 1.0)
+        audio16 = (audio * 32767.0).astype(np.int16)
+
+        with wave.open(str(path), "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(self.audio_fs)
+            wav.writeframes(audio16.tobytes())
+
+    def start_auto_recording(self, folder):
+        try:
+            self.auto_record_folder = Path(folder)
+            self.auto_record_folder.mkdir(parents=True, exist_ok=True)
+
+            self.auto_recording = True
+            self.auto_iq_chunks = []
+            self.auto_audio_chunks = []
+
+            if not self.start_btn.isChecked():
+                self.start_btn.setChecked(True)
+
+        except Exception:
+            self.auto_recording = False
+
+    def stop_auto_recording(self):
+        try:
+            if not self.auto_recording:
+                return
+
+            self.auto_recording = False
+
+            if self.auto_record_folder is None:
+                return
+
+            if self.auto_iq_chunks:
+                iq = np.concatenate(self.auto_iq_chunks)
+                np.save(str(self.auto_record_folder / "iq_samples.npy"), iq)
+
+            if self.auto_audio_chunks:
+                audio = np.concatenate(self.auto_audio_chunks)
+                self._write_wav(self.auto_record_folder / "demod_audio.wav", audio)
+
+        except Exception:
+            pass
+
+        self.auto_iq_chunks = []
+        self.auto_audio_chunks = []
+
+    def _append_auto_iq(self, samples):
+        try:
+            if samples is None:
+                return
+
+            if len(self.auto_iq_chunks) > 120:
+                self.auto_iq_chunks = self.auto_iq_chunks[-80:]
+
+            self.auto_iq_chunks.append(np.asarray(samples, dtype=np.complex64))
+
+        except Exception:
+            pass
+
+    def _append_auto_audio(self, audio):
+        try:
+            if audio is None:
+                return
+
+            if len(self.auto_audio_chunks) > 240:
+                self.auto_audio_chunks = self.auto_audio_chunks[-160:]
+
+            self.auto_audio_chunks.append(np.asarray(audio, dtype=np.float32))
+
+        except Exception:
+            pass
 
     def _on_demod_changed(self, _txt: str):
         self.rtty_out.clear()

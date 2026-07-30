@@ -12,7 +12,7 @@ except Exception:
     PassPredictionWindow = None
 
 from nast_gs.gui.theme_manager import apply_theme
-from nast_gs.prop.propagator import propagate_tle
+from nast_gs.prop.propagator import propagate_tle, current_state
 from nast_gs.sdr.device import SimulatedSDR
 from nast_gs.sdr.doppler import DopplerController
 from nast_gs.rotor.controller import SimulatedRotor
@@ -36,6 +36,15 @@ def _asset_path(filename: str) -> str:
         return str(Path(sys._MEIPASS) / "nast_gs" / "assets" / filename)
 
     return str(Path(__file__).resolve().parents[1] / "assets" / filename)
+
+
+def _is_light_theme() -> bool:
+    app = QtWidgets.QApplication.instance()
+
+    if app is None:
+        return False
+
+    return str(app.property("theme_name") or "dark").lower() == "light"
 
 
 class InfoIconLabel(QtWidgets.QLabel):
@@ -119,64 +128,396 @@ class AboutDialog(QtWidgets.QDialog):
 
         self.setWindowTitle("Operator Help")
         self.setModal(True)
-        self.resize(820, 560)
+        self.resize(980, 700)
+        self.setMinimumSize(860, 620)
+        self.setStyleSheet(self._help_qss())
 
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(10, 10, 10, 10)
+        main_layout.setSpacing(8)
 
-        title = QtWidgets.QLabel("NAST Ground Station Software")
-        font = title.font()
-        font.setPointSize(10)
-        font.setBold(True)
-        title.setFont(font)
+        header_row = QtWidgets.QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(8)
 
-        info = QtWidgets.QTextBrowser()
-        info.setOpenExternalLinks(True)
-        info.setReadOnly(True)
+        title = QtWidgets.QLabel("NAST Ground Station Operator Help")
+        title.setObjectName("HelpTitle")
 
-        developer = "Er. Damodar Pokhrel"
-        project = "Space Research Centre, Nepal Academy of Science and Technology (NAST) Ground Station"
-        dev_email = "prabinpokharel7777@gmail.com"
-        supervisor_name = "Er. Hari Ram Shrestha"
-        supervisor_email = "haristha9@gmail.com"
-        github = "https://github.com/prabin7777/nast_gs"
-
-        info.setHtml(
-            f"""
-            <style>
-              body {{ font-family: Arial; font-size: 11px; }}
-              li {{ margin-bottom: 5px; }}
-            </style>
-
-            <p><b>Project:</b><br>{project}</p>
-            <p><b>Developer:</b><br>{developer}<br><b>Email:</b> {dev_email}</p>
-            <p><b>Supervisor:</b><br>{supervisor_name}<br><b>Email:</b> {supervisor_email}</p>
-            <p><b>GitHub:</b><br>{github}</p>
-
-            <hr>
-
-            <h3>Quick Operation</h3>
-            <ol>
-              <li>Load TLE file or paste TLE data.</li>
-              <li>Set downlink frequency and ground station coordinates.</li>
-              <li>Click Propagate to draw the satellite ground track.</li>
-              <li>Use Next Pass Prediction Table to check upcoming visible passes.</li>
-              <li>Open Mission Control to prepare and run a pass workflow.</li>
-              <li>Start SDR device and Doppler updates.</li>
-              <li>Start tracking to update AZ, EL, range and range-rate.</li>
-              <li>Enable rotor if antenna hardware is connected.</li>
-              <li>Open camera monitor to inspect antenna movement.</li>
-            </ol>
-            """
+        subtitle = QtWidgets.QLabel(
+            "Operation guide, panel meaning, mission workflow, safety and troubleshooting."
         )
+        subtitle.setObjectName("HelpSubtitle")
+        subtitle.setAlignment(
+            QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter
+        )
+
+        header_row.addWidget(title, 1)
+        header_row.addWidget(subtitle, 2)
+
+        self.tabs = QtWidgets.QTabWidget()
+        self.tabs.setDocumentMode(False)
+        self.tabs.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+
+        self.tabs.addTab(self._quick_start_page(), "Quick Start")
+        self.tabs.addTab(self._panels_page(), "Panels")
+        self.tabs.addTab(self._mission_page(), "Mission")
+        self.tabs.addTab(self._safety_page(), "Safety")
+        self.tabs.addTab(self._about_page(), "About")
 
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok)
         buttons.accepted.connect(self.accept)
 
-        layout.addWidget(title)
-        layout.addWidget(info, 1)
-        layout.addWidget(buttons)
+        main_layout.addLayout(header_row, 0)
+        main_layout.addWidget(self.tabs, 1)
+        main_layout.addWidget(buttons, 0)
+
+    def _help_qss(self) -> str:
+        if _is_light_theme():
+            return """
+            QDialog {
+                background-color: #F4F4F4;
+                color: #111111;
+                font-family: "Segoe UI", Arial, sans-serif;
+                font-size: 8pt;
+            }
+
+            QLabel#HelpTitle {
+                font-size: 11pt;
+                font-weight: bold;
+                color: #111111;
+            }
+
+            QLabel#HelpSubtitle {
+                font-size: 8pt;
+                color: #555555;
+            }
+
+            QTabWidget::pane {
+                border: 1px solid #C8C8C8;
+                background: #FFFFFF;
+            }
+
+            QTabBar::tab {
+                background: #E6E6E6;
+                color: #111111;
+                border: 1px solid #C8C8C8;
+                padding: 5px 12px;
+                min-height: 22px;
+            }
+
+            QTabBar::tab:selected {
+                background: #FFFFFF;
+                border-bottom: 1px solid #FFFFFF;
+            }
+
+            QFrame#HelpCard {
+                background-color: #FFFFFF;
+                border: 1px solid #CFCFCF;
+            }
+
+            QLabel#CardTitle {
+                font-size: 10pt;
+                font-weight: bold;
+                color: #111111;
+            }
+
+            QLabel#CardText {
+                font-size: 8.5pt;
+                color: #111111;
+            }
+
+            QPushButton {
+                min-height: 24px;
+                min-width: 72px;
+            }
+            """
+
+        return """
+        QDialog {
+            background-color: #1E1E1E;
+            color: #FFFFFF;
+            font-family: "Segoe UI", Arial, sans-serif;
+            font-size: 8pt;
+        }
+
+        QLabel#HelpTitle {
+            font-size: 11pt;
+            font-weight: bold;
+            color: #FFFFFF;
+        }
+
+        QLabel#HelpSubtitle {
+            font-size: 8pt;
+            color: #BBBBBB;
+        }
+
+        QTabWidget::pane {
+            border: 1px solid #3A3A3A;
+            background: #1E1E1E;
+        }
+
+        QTabBar::tab {
+            background: #2C2C2C;
+            color: #FFFFFF;
+            border: 1px solid #3A3A3A;
+            padding: 5px 12px;
+            min-height: 22px;
+        }
+
+        QTabBar::tab:selected {
+            background: #101010;
+            border-bottom: 1px solid #101010;
+        }
+
+        QFrame#HelpCard {
+            background-color: #101010;
+            border: 1px solid #3A3A3A;
+        }
+
+        QLabel#CardTitle {
+            font-size: 10pt;
+            font-weight: bold;
+            color: #FFFFFF;
+        }
+
+        QLabel#CardText {
+            font-size: 8.5pt;
+            color: #FFFFFF;
+        }
+
+        QPushButton {
+            min-height: 24px;
+            min-width: 72px;
+        }
+        """
+
+    def _card(self, title: str, body: str) -> QtWidgets.QFrame:
+        frame = QtWidgets.QFrame()
+        frame.setObjectName("HelpCard")
+        frame.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+
+        layout = QtWidgets.QVBoxLayout(frame)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
+
+        title_label = QtWidgets.QLabel(title)
+        title_label.setObjectName("CardTitle")
+        title_label.setWordWrap(True)
+
+        body_label = QtWidgets.QLabel(body)
+        body_label.setObjectName("CardText")
+        body_label.setWordWrap(True)
+        body_label.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        body_label.setAlignment(
+            QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop
+        )
+        body_label.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+
+        layout.addWidget(title_label, 0)
+        layout.addWidget(body_label, 1)
+
+        return frame
+
+    def _page(self, left_title: str, left_body: str, right_title: str, right_body: str):
+        page = QtWidgets.QWidget()
+
+        outer = QtWidgets.QVBoxLayout(page)
+        outer.setContentsMargins(10, 10, 10, 10)
+        outer.setSpacing(0)
+
+        row = QtWidgets.QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+
+        left_card = self._card(left_title, left_body)
+        right_card = self._card(right_title, right_body)
+
+        row.addWidget(left_card, 3)
+        row.addWidget(right_card, 2)
+
+        outer.addLayout(row, 1)
+
+        return page
+
+    def _quick_start_page(self):
+        left = """
+        <ol>
+            <li><b>Load TLE:</b> Load a TLE file, paste TLE text, or fetch by NORAD ID.</li>
+            <li><b>Select satellite:</b> Choose one satellite from the loaded TLE list.</li>
+            <li><b>Set ground station:</b> Enter latitude, longitude and altitude.</li>
+            <li><b>Set downlink:</b> Enter the expected satellite downlink frequency.</li>
+            <li><b>Propagate:</b> Draw the satellite ground track on the map.</li>
+            <li><b>Check pass:</b> Open Next Pass Prediction and check AOS, TCA and LOS.</li>
+            <li><b>Start SDR:</b> Select backend, start SDR and observe RSSI/spectrum.</li>
+            <li><b>Enable Doppler:</b> Start Doppler correction before or during the pass.</li>
+            <li><b>Start Tracking:</b> Updates azimuth, elevation, range and live satellite marker.</li>
+            <li><b>Enable Rotor:</b> Enable only when antenna hardware is ready.</li>
+            <li><b>Mission Control:</b> Use it for automated pass workflow and recording.</li>
+        </ol>
+
+        <p><b>Recommended sequence:</b><br>
+        TLE → Propagate → Pass Prediction → SDR → Doppler → Tracking → Rotor → Mission Control</p>
+        """
+
+        right = """
+        <table width="100%" cellspacing="4">
+            <tr><td><b>TLE</b></td><td>Loaded and selected</td></tr>
+            <tr><td><b>Ground station</b></td><td>Correct latitude/longitude</td></tr>
+            <tr><td><b>Map</b></td><td>Track visible</td></tr>
+            <tr><td><b>Pass</b></td><td>AOS, TCA, LOS available</td></tr>
+            <tr><td><b>SDR</b></td><td>Started when signal test is needed</td></tr>
+            <tr><td><b>Doppler</b></td><td>Enabled during tracking</td></tr>
+            <tr><td><b>Rotor</b></td><td>Enabled only when safe</td></tr>
+        </table>
+
+        <p><b>AOS:</b> Acquisition of Signal; satellite becomes visible.</p>
+        <p><b>TCA:</b> Time of Closest Approach or highest pass point.</p>
+        <p><b>LOS:</b> Loss of Signal; satellite leaves visibility.</p>
+        <p><b>RSSI:</b> Approximate received signal strength.</p>
+        <p><b>EL:</b> Elevation angle above horizon.</p>
+        <p><b>AZ:</b> Antenna pointing azimuth.</p>
+        """
+
+        return self._page("Quick Start Workflow", left, "What to Check First", right)
+
+    def _panels_page(self):
+        left = """
+        <p><b>TLE Data:</b> Load TLE file, paste TLE, select satellite, fetch NORAD TLE and check TLE age.</p>
+        <p><b>Propagation Parameters:</b> Set time, duration, step size, ground station and downlink frequency.</p>
+        <p><b>Map View:</b> Shows Street, Satellite and 3D orbit model with ground station and satellite path.</p>
+        <p><b>SDR Control:</b> Select SDR backend, set frequency/sample rate, view spectrum and demodulate audio.</p>
+        <p><b>Tracking / NTP:</b> Starts live tracking, NTP time sync and shows AZ, EL, range and range-rate.</p>
+        <p><b>Rotor Control:</b> Moves real or simulated antenna rotor. Mission Control can apply safety limits.</p>
+        """
+
+        right = """
+        <p><b>Street:</b> OpenStreetMap-based normal map.</p>
+        <p><b>Satellite:</b> Satellite imagery layer.</p>
+        <p><b>3D Model:</b> Canvas-based globe with orbit path.</p>
+
+        <hr>
+
+        <p><b>Center freq:</b> Main receive frequency.</p>
+        <p><b>Sample rate:</b> SDR sample rate.</p>
+        <p><b>Bandwidth:</b> Signal/audio bandwidth setting.</p>
+        <p><b>Squelch:</b> Silences weak/no-signal audio.</p>
+        <p><b>Save IQ:</b> Saves raw sample array.</p>
+        <p><b>Save Audio:</b> Saves demodulated WAV audio.</p>
+
+        <p>Keep Spectrum Window closed on slower PCs unless detailed spectrum monitoring is required.</p>
+        """
+
+        return self._page("Main Software Panels", left, "Map and SDR Controls", right)
+
+    def _mission_page(self):
+        left = """
+        <p>Mission Control combines pass calculation, signal monitoring, rotor safety, checklist and recording.</p>
+
+        <p><b>TLE:</b> TLE is missing or not ready.</p>
+        <p><b>PASS:</b> Next visible pass is calculated.</p>
+        <p><b>WAIT:</b> Mission is waiting for AOS.</p>
+        <p><b>AOS:</b> Satellite becomes visible.</p>
+        <p><b>TRACK:</b> Tracking, Doppler and rotor movement are active.</p>
+        <p><b>TCA:</b> Closest/highest point of pass.</p>
+        <p><b>LOS:</b> Satellite leaves visibility.</p>
+        <p><b>DONE:</b> Mission is completed or stopped.</p>
+        """
+
+        right = """
+        <p>When mission starts, a folder is created inside:</p>
+        <p><code>Recordings/</code></p>
+
+        <p><b>mission_log.txt:</b> Operator and mission events.</p>
+        <p><b>pass_info.json:</b> AOS, TCA, LOS, score and ground station data.</p>
+        <p><b>iq_samples.npy:</b> Raw SDR IQ samples if available.</p>
+        <p><b>demod_audio.wav:</b> Demodulated audio if available.</p>
+
+        <hr>
+
+        <p><b>Excellent:</b> High elevation and longer duration.</p>
+        <p><b>Good:</b> Useful pass for tracking.</p>
+        <p><b>Weak:</b> Low elevation or short duration.</p>
+        <p><b>Very Low:</b> Poor visibility.</p>
+        """
+
+        return self._page("Mission Control Workflow", left, "Mission Recording and Quality", right)
+
+    def _safety_page(self):
+        left = """
+        <p><b>Rotor safety:</b></p>
+        <ul>
+            <li>Do not enable real rotor hardware until the antenna area is clear.</li>
+            <li>Use azimuth and elevation limits before mission start.</li>
+            <li>Use Emergency Stop if antenna movement is unexpected.</li>
+            <li>When elevation is below horizon, rotor should park automatically.</li>
+        </ul>
+
+        <p><b>SDR safety:</b></p>
+        <ul>
+            <li>Check antenna connection before using real SDR.</li>
+            <li>Use squelch to avoid loud noise during no-signal periods.</li>
+            <li>Simulated SDR is only for testing GUI workflow.</li>
+        </ul>
+        """
+
+        right = """
+        <p><b>No map tiles:</b> Check internet connection.</p>
+        <p><b>3D slow:</b> Use Street mode or reduce active windows on slower PCs.</p>
+        <p><b>No audio:</b> Install sounddevice and start SDR.</p>
+        <p><b>Audio noise:</b> Increase squelch threshold.</p>
+        <p><b>No pass:</b> Check TLE, ground station and time.</p>
+        <p><b>Rotor not moving:</b> Check rotor enable, serial port and safety limits.</p>
+
+        <p>For smooth operation, keep unnecessary extra windows closed during Mission Control.</p>
+        """
+
+        return self._page("Safety Rules", left, "Troubleshooting", right)
+
+    def _about_page(self):
+        developer = "Er. Damodar Pokhrel, Abhiyan Jung Shah, Yubak Rawat"
+        project = "Space Research Centre, Nepal Academy of Science and Technology (NAST) Ground Station"
+        dev_email = "prabinpokharel7777@gmail.com, alokshah848@gmail.com"
+        supervisor_name = "Er. Hari Ram Shrestha"
+        supervisor_email = "haristha9@gmail.com"
+        github = "https://github.com/prabin7777/nast_gs"
+
+        left = f"""
+        <p><b>Project:</b><br>{project}</p>
+        <p><b>Developer:</b><br>{developer}</p>
+        <p><b>Developer Email:</b><br>{dev_email}</p>
+        <p><b>Supervisor:</b><br>{supervisor_name}</p>
+        <p><b>Supervisor Email:</b><br>{supervisor_email}</p>
+        <p><b>GitHub:</b><br>{github}</p>
+
+        <p>This software is designed as a ground-station operator interface for satellite tracking,
+        TLE propagation, SDR monitoring, Doppler correction, rotor control, pass prediction and mission workflow handling.</p>
+        """
+
+        right = """
+        <ul>
+            <li>TLE loading and satellite selection</li>
+            <li>Street, Satellite and 3D orbit map</li>
+            <li>Ground station marker and visibility reference</li>
+            <li>Pass prediction table</li>
+            <li>Mission Control workflow</li>
+            <li>SDR spectrum and demod audio</li>
+            <li>Doppler correction</li>
+            <li>Rotor control and safety limits</li>
+            <li>Camera monitor support</li>
+            <li>Mission log and recording export</li>
+        </ul>
+        """
+
+        return self._page("Project Information", left, "Major Features", right)
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -191,6 +532,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._doppler_enabled = False
         self._rotor_enabled = False
+
+        self.rotor_safety_enabled = False
+        self.rotor_min_az = 0.0
+        self.rotor_max_az = 360.0
+        self.rotor_min_el = 0.0
+        self.rotor_max_el = 90.0
+
         self._current_tle = None
         self._current_satellite_name = "Satellite"
         self._current_gs = (27.7000, 85.3200)
@@ -285,7 +633,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.statusBar().showMessage("Ready")
 
-        self._credit_lbl = QtWidgets.QLabel("Developed By Er. Damodar Pokhrel")
+        self._credit_lbl = QtWidgets.QLabel("Developed By Er. Damodar Pokhrel, Abhiyan Jung Shah, Yubak Rawat")
         self._credit_lbl.setObjectName("CreditLabel")
         self._credit_lbl.setAlignment(
             QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter
@@ -495,6 +843,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         try:
             self.map.set_theme(self.current_theme)
+        except Exception:
+            pass
+
+        try:
+            if hasattr(self.sdr_panel, "refresh_theme_styles"):
+                self.sdr_panel.refresh_theme_styles()
         except Exception:
             pass
 
@@ -720,6 +1074,35 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
+    def set_rotor_safety(
+        self,
+        enabled: bool,
+        min_az: float = 0.0,
+        max_az: float = 360.0,
+        min_el: float = 0.0,
+        max_el: float = 90.0,
+    ):
+        self.rotor_safety_enabled = bool(enabled)
+        self.rotor_min_az = float(min_az)
+        self.rotor_max_az = float(max_az)
+        self.rotor_min_el = float(min_el)
+        self.rotor_max_el = float(max_el)
+
+    def _is_rotor_target_safe(self, az: float, el: float):
+        if not self.rotor_safety_enabled:
+            return True, ""
+
+        safe_az = float(az)
+        safe_el = float(el)
+
+        if safe_az < self.rotor_min_az or safe_az > self.rotor_max_az:
+            return False, "Rotor safety: azimuth outside limit"
+
+        if safe_el < self.rotor_min_el or safe_el > self.rotor_max_el:
+            return False, "Rotor safety: elevation outside limit"
+
+        return True, ""
+
     def _on_compute_pass_clicked(self):
         try:
             self._open_pass_prediction_window()
@@ -748,23 +1131,29 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.use_ntp_chk.isChecked() and self._ntp_time is not None:
             start = self._ntp_time
 
-        pts = propagate_tle(
-            tle,
-            start,
-            minutes=opts["minutes"],
-            step_s=opts["step_s"],
-            gs_lat=opts["gs_lat"],
-            gs_lon=opts["gs_lon"],
-            gs_alt_m=opts.get("gs_alt", 0.0),
-        )
+        try:
+            pts = propagate_tle(
+                tle,
+                start,
+                minutes=opts["minutes"],
+                step_s=opts["step_s"],
+                gs_lat=opts["gs_lat"],
+                gs_lon=opts["gs_lon"],
+                gs_alt_m=opts.get("gs_alt", 0.0),
+            )
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Propagation Error",
+                str(e),
+            )
+            return
 
         latlon = [(p["sublat"], p["sublon"]) for p in pts]
 
-        self.map.set_track(self._current_satellite_name, latlon)
-        self.map.set_ground_station(opts["gs_lat"], opts["gs_lon"])
-
         try:
-            self.map.set_theme(self.current_theme)
+            self.map.set_track(self._current_satellite_name, latlon)
+            self.map.set_ground_station(opts["gs_lat"], opts["gs_lon"])
         except Exception:
             pass
 
@@ -857,7 +1246,6 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         from datetime import datetime
-        from nast_gs.prop.propagator import current_state
 
         gs_lat, gs_lon = self._current_gs
         now = datetime.utcnow()
@@ -865,7 +1253,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.use_ntp_chk.isChecked() and self._ntp_time is not None:
             now = self._ntp_time
 
-        st = current_state(self._current_tle, now, gs_lat, gs_lon)
+        try:
+            st = current_state(self._current_tle, now, gs_lat, gs_lon)
+        except Exception as e:
+            self.statusBar().showMessage(f"Tracking update failed: {e}")
+            return
+
         rr = st.get("range_rate_km_s", 0.0)
 
         try:
@@ -873,12 +1266,16 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             self.doppler_ctrl = DopplerController(self.sdr, center_freq_hz=self._downlink_hz)
 
-        tuned_hz = self.doppler_ctrl.apply_correction(rr)
+        try:
+            tuned_hz = self.doppler_ctrl.apply_correction(rr)
+        except Exception:
+            tuned_hz = self._downlink_hz
+
         self._update_sdr_frequency_labels(tuned_hz)
 
-        az = st.get("azdeg", 0.0)
-        el = st.get("eldeg", 0.0)
-        rng = st.get("range_km", 0.0)
+        az = float(st.get("azdeg", 0.0))
+        el = float(st.get("eldeg", 0.0))
+        rng = float(st.get("range_km", 0.0))
 
         self.az_label.setText(f"AZ: {az:.2f}°")
         self.el_label.setText(f"EL: {el:.2f}°")
@@ -889,7 +1286,10 @@ class MainWindow(QtWidgets.QMainWindow):
         sublon = st.get("sublon", None)
 
         if sublat is not None and sublon is not None:
-            self.map.set_satellite(self._current_satellite_name, sublat, sublon)
+            try:
+                self.map.set_satellite(self._current_satellite_name, sublat, sublon)
+            except Exception:
+                pass
 
         try:
             if self.sdr_panel and getattr(self.sdr_panel, "sdr", None) is not None:
@@ -901,16 +1301,24 @@ class MainWindow(QtWidgets.QMainWindow):
             try:
                 if el <= 0.0:
                     self._park_rotor(force=False)
+                    return
+
+                is_safe, safety_message = self._is_rotor_target_safe(az, el)
+
+                if not is_safe:
+                    self.statusBar().showMessage(safety_message)
+                    self._park_rotor(force=False)
+                    return
+
+                self._rotor_is_parked = False
+
+                if getattr(self, "rotor_panel", None) and self.rotor_panel.has_rotor():
+                    self.rotor_panel.set_rotor_angle(az, el)
                 else:
-                    self._rotor_is_parked = False
+                    self.rotor.set_az_el(az, el)
 
-                    if getattr(self, "rotor_panel", None) and self.rotor_panel.has_rotor():
-                        self.rotor_panel.set_rotor_angle(az, el)
-                    else:
-                        self.rotor.set_az_el(az, el)
-
-            except Exception:
-                pass
+            except Exception as e:
+                self.statusBar().showMessage(f"Rotor update failed: {e}")
 
     def _on_toggle_rotor(self, checked: bool):
         self._rotor_enabled = checked
@@ -959,6 +1367,14 @@ class MainWindow(QtWidgets.QMainWindow):
             pass
 
         try:
+            if getattr(self, "mission_window", None) is not None:
+                if getattr(self.mission_window, "mission_running", False):
+                    self.mission_window.stop_mission()
+                self.mission_window.close()
+        except Exception:
+            pass
+
+        try:
             if getattr(self, "sdr_panel", None) is not None:
                 if hasattr(self.sdr_panel, "_stop_device_internal"):
                     self.sdr_panel._stop_device_internal(emit=True)
@@ -968,12 +1384,6 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             if getattr(self, "camera_window", None) is not None:
                 self.camera_window.shutdown()
-        except Exception:
-            pass
-
-        try:
-            if getattr(self, "mission_window", None) is not None:
-                self.mission_window.close()
         except Exception:
             pass
 

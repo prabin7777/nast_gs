@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from PyQt6 import QtWidgets, QtCore, QtGui
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Optional, List, Dict, Any
+import json
+import re
 
 from nast_gs.prop.propagator import current_state
 
@@ -31,6 +34,16 @@ QLabel#MissionState {
     font-size: 9pt;
     font-weight: bold;
     color: #FFFFFF;
+}
+
+QLabel#SignalGood {
+    color: #FFFFFF;
+    font-weight: bold;
+}
+
+QLabel#SignalBad {
+    color: #CCCCCC;
+    font-weight: normal;
 }
 
 QGroupBox {
@@ -84,6 +97,30 @@ QPlainTextEdit {
     selection-background-color: #555555;
 }
 
+QSpinBox, QDoubleSpinBox {
+    background-color: #101010;
+    color: #FFFFFF;
+    border: 1px solid #3A3A3A;
+    min-height: 20px;
+}
+
+QCheckBox {
+    color: #FFFFFF;
+    spacing: 5px;
+}
+
+QCheckBox::indicator {
+    width: 13px;
+    height: 13px;
+    background: #202020;
+    border: 1px solid #888888;
+}
+
+QCheckBox::indicator:checked {
+    background: #BDBDBD;
+    border: 1px solid #AAAAAA;
+}
+
 QTableWidget, QTableView {
     background-color: #101010;
     color: #FFFFFF;
@@ -114,13 +151,29 @@ QProgressBar {
 }
 
 QProgressBar::chunk {
-    background-color: #666666;
+    background-color: #888888;
 }
 """
 
 
+MISSION_STEPS = [
+    "TLE",
+    "PASS",
+    "WAIT",
+    "AOS",
+    "TRACK",
+    "TCA",
+    "LOS",
+    "DONE",
+]
+
+
 def _format_dt(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _format_short_dt(dt: datetime) -> str:
+    return dt.strftime("%H:%M:%S UTC")
 
 
 def _format_time_left(seconds: float) -> str:
@@ -144,13 +197,65 @@ def _quality_from_elevation(max_el: float) -> str:
     return "Very Low"
 
 
+def _safe_filename(text: str) -> str:
+    text = str(text or "Satellite").strip()
+    text = re.sub(r"[^A-Za-z0-9_\\-]+", "_", text)
+    text = text.strip("_")
+    return text or "Satellite"
+
+
+def pass_quality_score(max_el: float, duration_s: int, signal_dbfs: Optional[float] = None):
+    score = 0
+
+    if max_el >= 60:
+        score += 50
+    elif max_el >= 30:
+        score += 38
+    elif max_el >= 15:
+        score += 25
+    elif max_el >= 5:
+        score += 12
+
+    duration_min = duration_s / 60.0
+
+    if duration_min >= 10:
+        score += 25
+    elif duration_min >= 6:
+        score += 18
+    elif duration_min >= 3:
+        score += 10
+    else:
+        score += 4
+
+    if signal_dbfs is not None:
+        if signal_dbfs >= -35:
+            score += 25
+        elif signal_dbfs >= -50:
+            score += 18
+        elif signal_dbfs >= -65:
+            score += 8
+
+    score = max(0, min(100, score))
+
+    if score >= 80:
+        label = "Excellent"
+    elif score >= 60:
+        label = "Good"
+    elif score >= 40:
+        label = "Weak"
+    else:
+        label = "Very Low"
+
+    return score, label
+
+
 def compute_next_passes(
     tle: List[str],
     gs_lat: float,
     gs_lon: float,
     hours: int = 24,
-    step_s: int = 60,
-    max_passes: int = 10,
+    step_s: int = 120,
+    max_passes: int = 6,
 ) -> List[Dict[str, Any]]:
     now = datetime.utcnow()
     end_time = now + timedelta(hours=hours)
@@ -164,6 +269,7 @@ def compute_next_passes(
     tca_time = None
     start_az = None
     end_az = None
+    profile = []
 
     t = now
 
@@ -184,10 +290,12 @@ def compute_next_passes(
             tca_time = t
             start_az = az
             end_az = az
+            profile = [(t, el)]
 
         elif el > 0.0 and inside_pass:
             pass_end = t
             end_az = az
+            profile.append((t, el))
 
             if el > max_el:
                 max_el = el
@@ -198,6 +306,7 @@ def compute_next_passes(
 
             if pass_start is not None and pass_end is not None and tca_time is not None:
                 duration_s = max(0, int((pass_end - pass_start).total_seconds()))
+                score, score_label = pass_quality_score(max_el, duration_s)
 
                 passes.append(
                     {
@@ -209,6 +318,9 @@ def compute_next_passes(
                         "start_az": start_az,
                         "end_az": end_az,
                         "quality": _quality_from_elevation(max_el),
+                        "score": score,
+                        "score_label": score_label,
+                        "profile": profile,
                     }
                 )
 
@@ -221,10 +333,306 @@ def compute_next_passes(
             tca_time = None
             start_az = None
             end_az = None
+            profile = []
 
         t += timedelta(seconds=step_s)
 
     return passes
+
+
+class PassComputeWorker(QtCore.QObject):
+    finished = QtCore.pyqtSignal(object, object, str)
+
+    def __init__(self, ctx_key, tle, gs_lat: float, gs_lon: float):
+        super().__init__()
+
+        self.ctx_key = ctx_key
+        self.tle = tle
+        self.gs_lat = float(gs_lat)
+        self.gs_lon = float(gs_lon)
+
+    def run(self):
+        try:
+            passes = compute_next_passes(
+                tle=self.tle,
+                gs_lat=self.gs_lat,
+                gs_lon=self.gs_lon,
+                hours=24,
+                step_s=120,
+                max_passes=6,
+            )
+            self.finished.emit(self.ctx_key, passes, "")
+        except Exception as e:
+            self.finished.emit(self.ctx_key, [], str(e))
+
+
+class MissionTimelineWidget(QtWidgets.QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.current_step = "TLE"
+        self.completed_steps = set()
+
+        self.setMinimumHeight(50)
+        self.setMaximumHeight(54)
+
+    def set_step(self, step: str):
+        step = str(step or "").upper()
+
+        if step not in MISSION_STEPS:
+            return
+
+        self.current_step = step
+
+        current_index = MISSION_STEPS.index(step)
+        self.completed_steps = set(MISSION_STEPS[:current_index])
+
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+
+        rect = self.rect()
+        painter.fillRect(rect, QtGui.QColor("#1E1E1E"))
+
+        margin_x = 18
+        y = 24
+        radius = 7
+
+        total = len(MISSION_STEPS)
+        usable_w = max(1, rect.width() - margin_x * 2)
+        gap = usable_w / max(1, total - 1)
+
+        painter.setPen(QtGui.QPen(QtGui.QColor("#555555"), 2))
+        painter.drawLine(margin_x, y, rect.width() - margin_x, y)
+
+        for i, step in enumerate(MISSION_STEPS):
+            x = int(margin_x + i * gap)
+
+            if step == self.current_step:
+                fill = QtGui.QColor("#D8D8D8")
+                border = QtGui.QColor("#FFFFFF")
+                text = QtGui.QColor("#FFFFFF")
+            elif step in self.completed_steps:
+                fill = QtGui.QColor("#777777")
+                border = QtGui.QColor("#BDBDBD")
+                text = QtGui.QColor("#D8D8D8")
+            else:
+                fill = QtGui.QColor("#303030")
+                border = QtGui.QColor("#777777")
+                text = QtGui.QColor("#CCCCCC")
+
+            painter.setPen(QtGui.QPen(border, 1.2))
+            painter.setBrush(fill)
+            painter.drawEllipse(QtCore.QPoint(x, y), radius, radius)
+
+            painter.setPen(text)
+            font = painter.font()
+            font.setPointSize(7)
+            font.setBold(True)
+            painter.setFont(font)
+
+            text_rect = QtCore.QRect(x - 24, y + 10, 48, 18)
+            painter.drawText(
+                text_rect,
+                QtCore.Qt.AlignmentFlag.AlignCenter,
+                step,
+            )
+
+        painter.end()
+
+
+class ElevationGraphWidget(QtWidgets.QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.points: List[tuple] = []
+        self.setMinimumHeight(112)
+
+    def set_profile(self, points: List[tuple]):
+        self.points = list(points or [])
+        self.update()
+
+    def clear_profile(self):
+        self.points = []
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+
+        rect = self.rect()
+        painter.fillRect(rect, QtGui.QColor("#101010"))
+
+        left = 38
+        right = 10
+        top = 8
+        bottom = 24
+
+        plot = QtCore.QRect(
+            left,
+            top,
+            max(10, rect.width() - left - right),
+            max(10, rect.height() - top - bottom),
+        )
+
+        painter.setPen(QtGui.QPen(QtGui.QColor("#3A3A3A"), 1))
+
+        for i in range(0, 4):
+            y = plot.bottom() - int(plot.height() * i / 3)
+            painter.drawLine(plot.left(), y, plot.right(), y)
+
+        for i in range(0, 5):
+            x = plot.left() + int(plot.width() * i / 4)
+            painter.drawLine(x, plot.top(), x, plot.bottom())
+
+        painter.setPen(QtGui.QPen(QtGui.QColor("#777777"), 1))
+        painter.drawRect(plot)
+
+        painter.setPen(QtGui.QColor("#CCCCCC"))
+        font = painter.font()
+        font.setPointSize(7)
+        painter.setFont(font)
+
+        painter.drawText(6, plot.top() + 8, "90°")
+        painter.drawText(6, plot.center().y() + 4, "45°")
+        painter.drawText(10, plot.bottom(), "0°")
+
+        if not self.points:
+            painter.drawText(
+                plot,
+                QtCore.Qt.AlignmentFlag.AlignCenter,
+                "No elevation profile",
+            )
+            painter.end()
+            return
+
+        max_el = 90.0
+        n = len(self.points)
+
+        path = QtGui.QPainterPath()
+
+        for i, (_t, el) in enumerate(self.points):
+            x = plot.left() + (plot.width() * i / max(1, n - 1))
+            y = plot.bottom() - (plot.height() * max(0.0, min(max_el, el)) / max_el)
+
+            if i == 0:
+                path.moveTo(x, y)
+            else:
+                path.lineTo(x, y)
+
+        painter.setPen(QtGui.QPen(QtGui.QColor("#D8D8D8"), 2))
+        painter.drawPath(path)
+
+        max_index = 0
+        max_value = -999.0
+
+        for i, (_t, el) in enumerate(self.points):
+            if el > max_value:
+                max_value = el
+                max_index = i
+
+        max_x = plot.left() + (plot.width() * max_index / max(1, n - 1))
+        max_y = plot.bottom() - (plot.height() * max(0.0, min(max_el, max_value)) / max_el)
+
+        painter.setPen(QtGui.QPen(QtGui.QColor("#FFFFFF"), 1))
+        painter.setBrush(QtGui.QColor("#AAAAAA"))
+        painter.drawEllipse(QtCore.QPointF(max_x, max_y), 4, 4)
+
+        painter.setPen(QtGui.QColor("#CCCCCC"))
+        painter.drawText(
+            QtCore.QRect(plot.left(), plot.bottom() + 4, plot.width(), 18),
+            QtCore.Qt.AlignmentFlag.AlignCenter,
+            f"AOS     TCA Max EL {max_value:.1f}°     LOS",
+        )
+
+        painter.end()
+
+
+class OperatorChecklistWidget(QtWidgets.QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+
+        self.table = QtWidgets.QTableWidget(0, 2)
+        self.table.setHorizontalHeaderLabels(["Check", "Status"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.horizontalHeader().setSectionResizeMode(
+            QtWidgets.QHeaderView.ResizeMode.Stretch
+        )
+        self.table.verticalHeader().setDefaultSectionSize(19)
+        self.table.setMinimumHeight(122)
+        self.table.setMaximumHeight(152)
+
+        layout.addWidget(self.table)
+
+    def set_items(self, items: List[tuple]):
+        self.table.setRowCount(len(items))
+
+        for row, (name, ok, message) in enumerate(items):
+            name_item = QtWidgets.QTableWidgetItem(str(name))
+            status_text = f"OK - {message}" if ok else f"-- {message}"
+
+            status_item = QtWidgets.QTableWidgetItem(status_text)
+            status_item.setForeground(QtGui.QColor("#D8D8D8" if ok else "#AFAFAF"))
+
+            self.table.setItem(row, 0, name_item)
+            self.table.setItem(row, 1, status_item)
+
+
+class MissionRecorder:
+    def __init__(self):
+        self.active = False
+        self.folder: Optional[Path] = None
+        self.log_file: Optional[Path] = None
+        self.pass_info_file: Optional[Path] = None
+
+    def start(self, sat_name: str, pass_info: dict):
+        base = Path.cwd() / "Recordings"
+        base.mkdir(parents=True, exist_ok=True)
+
+        stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S_UTC")
+        folder = base / f"{_safe_filename(sat_name)}_{stamp}"
+        folder.mkdir(parents=True, exist_ok=True)
+
+        self.folder = folder
+        self.log_file = folder / "mission_log.txt"
+        self.pass_info_file = folder / "pass_info.json"
+        self.active = True
+
+        try:
+            self.pass_info_file.write_text(
+                json.dumps(pass_info, indent=2, default=str),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+        self.write_log("Mission recording started.")
+        return folder
+
+    def write_log(self, text: str):
+        if not self.active or self.log_file is None:
+            return
+
+        try:
+            now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+            with self.log_file.open("a", encoding="utf-8") as f:
+                f.write(f"[{now}] {text}\n")
+        except Exception:
+            pass
+
+    def stop(self):
+        self.write_log("Mission recording stopped.")
+        self.active = False
+        return self.folder
 
 
 class PassPredictionWindow(QtWidgets.QMainWindow):
@@ -246,8 +654,8 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
         self.gs_alt = float(gs_alt)
 
         self.setWindowTitle("Next Pass Prediction Table")
-        self.resize(900, 430)
-        self.setMinimumSize(760, 340)
+        self.resize(980, 460)
+        self.setMinimumSize(820, 360)
         self.setStyleSheet(MISSION_QSS)
 
         central = QtWidgets.QWidget()
@@ -262,7 +670,7 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
         self.info_label.setStyleSheet("font-size: 8pt; color: #DDDDDD;")
 
         self.table = QtWidgets.QTableWidget()
-        self.table.setColumnCount(8)
+        self.table.setColumnCount(9)
         self.table.setHorizontalHeaderLabels(
             [
                 "Satellite",
@@ -273,6 +681,7 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
                 "Duration",
                 "Direction",
                 "Quality",
+                "Score",
             ]
         )
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -336,12 +745,14 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
             f"{self.gs_lat:.6f}, {self.gs_lon:.6f}, {self.gs_alt:.1f} m | Window: next 24 hours"
         )
 
+        QtWidgets.QApplication.processEvents(QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+
         passes = compute_next_passes(
             tle=self.tle,
             gs_lat=self.gs_lat,
             gs_lon=self.gs_lon,
             hours=24,
-            step_s=60,
+            step_s=120,
             max_passes=10,
         )
 
@@ -360,6 +771,7 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
                 f"{duration_min:.1f} min",
                 direction,
                 p["quality"],
+                f"{p['score']} / {p['score_label']}",
             ]
 
             for col, value in enumerate(values):
@@ -378,23 +790,35 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         super().__init__(main_window)
 
         self.main_window = main_window
+
         self.pass_list: List[Dict[str, Any]] = []
         self.active_pass: Optional[Dict[str, Any]] = None
+
         self.mission_running = False
         self.tracking_started_by_mission = False
 
         self._last_context_key = None
+        self._pending_context_key = None
         self._last_log_message = ""
 
+        self._pass_thread = None
+        self._pass_worker = None
+
+        self.recorder = MissionRecorder()
+        self.record_folder = None
+
+        self.signal_detected_once = False
+        self.signal_threshold_dbfs = -55
+
         self.setWindowTitle("Mission Control Mode")
-        self.resize(880, 650)
-        self.setMinimumSize(780, 560)
+        self.resize(980, 680)
+        self.setMinimumSize(880, 600)
         self.setStyleSheet(MISSION_QSS)
 
         central = QtWidgets.QWidget()
         root = QtWidgets.QVBoxLayout(central)
         root.setContentsMargins(8, 8, 8, 8)
-        root.setSpacing(7)
+        root.setSpacing(6)
 
         title_row = QtWidgets.QHBoxLayout()
         title_row.setSpacing(8)
@@ -409,64 +833,247 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         title_row.addWidget(title, 1)
         title_row.addWidget(self.state_big_label, 0)
 
-        status_box = QtWidgets.QGroupBox("Mission Status")
-        status_layout = QtWidgets.QGridLayout(status_box)
-        status_layout.setContentsMargins(8, 12, 8, 8)
-        status_layout.setHorizontalSpacing(18)
-        status_layout.setVerticalSpacing(6)
+        self.timeline = MissionTimelineWidget()
 
-        self.sat_label = QtWidgets.QLabel("Satellite: --")
-        self.aos_label = QtWidgets.QLabel("Next AOS: --")
-        self.los_label = QtWidgets.QLabel("Next LOS: --")
-        self.tca_label = QtWidgets.QLabel("TCA: --")
-        self.countdown_label = QtWidgets.QLabel("Countdown: --")
-        self.state_label = QtWidgets.QLabel("Mission State: Idle")
-        self.max_el_label = QtWidgets.QLabel("Max Elevation: --")
-        self.gs_label = QtWidgets.QLabel("Ground Station: --")
+        content_split = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        content_split.setChildrenCollapsible(False)
+        content_split.setHandleWidth(6)
 
-        status_layout.addWidget(self.sat_label, 0, 0)
-        status_layout.addWidget(self.state_label, 0, 1)
-        status_layout.addWidget(self.aos_label, 1, 0)
-        status_layout.addWidget(self.los_label, 1, 1)
-        status_layout.addWidget(self.tca_label, 2, 0)
-        status_layout.addWidget(self.max_el_label, 2, 1)
-        status_layout.addWidget(self.countdown_label, 3, 0)
-        status_layout.addWidget(self.gs_label, 3, 1)
+        left_widget = QtWidgets.QWidget()
+        left_layout = QtWidgets.QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(6)
+
+        right_widget = QtWidgets.QWidget()
+        right_layout = QtWidgets.QVBoxLayout(right_widget)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(6)
+
+        left_layout.addWidget(self._build_status_box(), 0)
+        left_layout.addWidget(self._build_signal_box(), 0)
+        left_layout.addWidget(self._build_rotor_safety_box(), 0)
+        left_layout.addWidget(self._build_checklist_box(), 1)
+
+        right_layout.addWidget(self._build_elevation_graph_box(), 0)
 
         self.progress = QtWidgets.QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.setFormat("Mission Progress: %p%")
 
-        button_row = QtWidgets.QHBoxLayout()
-        button_row.setSpacing(6)
+        right_layout.addWidget(self.progress, 0)
+        right_layout.addLayout(self._build_button_row(), 0)
+        right_layout.addWidget(self._build_log_box(), 1)
 
-        self.start_btn = QtWidgets.QPushButton("Start Mission")
-        self.start_btn.setFixedHeight(26)
+        content_split.addWidget(left_widget)
+        content_split.addWidget(right_widget)
+        content_split.setSizes([350, 620])
+
+        root.addLayout(title_row)
+        root.addWidget(self.timeline)
+        root.addWidget(content_split, 1)
+
+        self.setCentralWidget(central)
+
+        self.timer = QtCore.QTimer(self)
+        self.timer.setInterval(1000)
+        self.timer.timeout.connect(self._mission_tick)
+
+        QtCore.QTimer.singleShot(120, self.prepare_mission_context)
+
+    def _build_status_box(self):
+        status_box = QtWidgets.QGroupBox("Mission Status")
+        status_layout = QtWidgets.QGridLayout(status_box)
+        status_layout.setContentsMargins(8, 12, 8, 8)
+        status_layout.setHorizontalSpacing(14)
+        status_layout.setVerticalSpacing(4)
+
+        self.sat_label = QtWidgets.QLabel("Satellite: --")
+        self.aos_label = QtWidgets.QLabel("AOS: --")
+        self.los_label = QtWidgets.QLabel("LOS: --")
+        self.tca_label = QtWidgets.QLabel("TCA: --")
+        self.countdown_label = QtWidgets.QLabel("Countdown: --")
+        self.state_label = QtWidgets.QLabel("State: Idle")
+        self.max_el_label = QtWidgets.QLabel("Max EL: --")
+        self.gs_label = QtWidgets.QLabel("GS: --")
+        self.quality_label = QtWidgets.QLabel("Quality: --")
+        self.recording_label = QtWidgets.QLabel("Recording: Off")
+
+        for lbl in [
+            self.sat_label,
+            self.aos_label,
+            self.los_label,
+            self.tca_label,
+            self.countdown_label,
+            self.state_label,
+            self.max_el_label,
+            self.gs_label,
+            self.quality_label,
+            self.recording_label,
+        ]:
+            lbl.setWordWrap(False)
+
+        status_layout.addWidget(self.sat_label, 0, 0, 1, 2)
+        status_layout.addWidget(self.state_label, 1, 0)
+        status_layout.addWidget(self.quality_label, 1, 1)
+        status_layout.addWidget(self.aos_label, 2, 0)
+        status_layout.addWidget(self.los_label, 2, 1)
+        status_layout.addWidget(self.tca_label, 3, 0)
+        status_layout.addWidget(self.max_el_label, 3, 1)
+        status_layout.addWidget(self.countdown_label, 4, 0)
+        status_layout.addWidget(self.gs_label, 4, 1)
+        status_layout.addWidget(self.recording_label, 5, 0, 1, 2)
+
+        return status_box
+
+    def _build_checklist_box(self):
+        box = QtWidgets.QGroupBox("Operator Checklist")
+        layout = QtWidgets.QVBoxLayout(box)
+        layout.setContentsMargins(8, 12, 8, 8)
+
+        self.checklist = OperatorChecklistWidget()
+        layout.addWidget(self.checklist)
+
+        return box
+
+    def _build_signal_box(self):
+        box = QtWidgets.QGroupBox("Signal Detection")
+        layout = QtWidgets.QGridLayout(box)
+        layout.setContentsMargins(8, 12, 8, 8)
+        layout.setHorizontalSpacing(5)
+        layout.setVerticalSpacing(4)
+
+        self.signal_status_label = QtWidgets.QLabel("Signal: --")
+        self.signal_rssi_label = QtWidgets.QLabel("RSSI: -- dBFS")
+        self.signal_alert_label = QtWidgets.QLabel("Waiting for signal")
+        self.signal_alert_label.setObjectName("SignalBad")
+
+        self.signal_threshold_spin = QtWidgets.QSpinBox()
+        self.signal_threshold_spin.setRange(-100, 0)
+        self.signal_threshold_spin.setValue(self.signal_threshold_dbfs)
+        self.signal_threshold_spin.setSuffix(" dBFS")
+        self.signal_threshold_spin.setFixedHeight(21)
+        self.signal_threshold_spin.valueChanged.connect(self._on_signal_threshold_changed)
+
+        layout.addWidget(self.signal_status_label, 0, 0, 1, 2)
+        layout.addWidget(self.signal_rssi_label, 1, 0, 1, 2)
+        layout.addWidget(QtWidgets.QLabel("Threshold:"), 2, 0)
+        layout.addWidget(self.signal_threshold_spin, 2, 1)
+        layout.addWidget(self.signal_alert_label, 3, 0, 1, 2)
+
+        return box
+
+    def _build_rotor_safety_box(self):
+        box = QtWidgets.QGroupBox("Rotor Safety")
+        layout = QtWidgets.QGridLayout(box)
+        layout.setContentsMargins(8, 12, 8, 8)
+        layout.setHorizontalSpacing(5)
+        layout.setVerticalSpacing(4)
+
+        self.rotor_safety_chk = QtWidgets.QCheckBox("Enable limits")
+        self.rotor_safety_chk.setChecked(True)
+
+        self.min_az_spin = QtWidgets.QDoubleSpinBox()
+        self.min_az_spin.setRange(0.0, 360.0)
+        self.min_az_spin.setValue(0.0)
+        self.min_az_spin.setSuffix("°")
+        self.min_az_spin.setFixedHeight(21)
+
+        self.max_az_spin = QtWidgets.QDoubleSpinBox()
+        self.max_az_spin.setRange(0.0, 360.0)
+        self.max_az_spin.setValue(360.0)
+        self.max_az_spin.setSuffix("°")
+        self.max_az_spin.setFixedHeight(21)
+
+        self.min_el_spin = QtWidgets.QDoubleSpinBox()
+        self.min_el_spin.setRange(0.0, 90.0)
+        self.min_el_spin.setValue(0.0)
+        self.min_el_spin.setSuffix("°")
+        self.min_el_spin.setFixedHeight(21)
+
+        self.max_el_spin = QtWidgets.QDoubleSpinBox()
+        self.max_el_spin.setRange(0.0, 90.0)
+        self.max_el_spin.setValue(90.0)
+        self.max_el_spin.setSuffix("°")
+        self.max_el_spin.setFixedHeight(21)
+
+        self.emergency_stop_btn = QtWidgets.QPushButton("Emergency Stop")
+        self.emergency_stop_btn.setFixedHeight(22)
+        self.emergency_stop_btn.clicked.connect(self._emergency_stop_rotor)
+
+        layout.addWidget(self.rotor_safety_chk, 0, 0, 1, 2)
+        layout.addWidget(QtWidgets.QLabel("AZ:"), 1, 0)
+        az_row = QtWidgets.QHBoxLayout()
+        az_row.setContentsMargins(0, 0, 0, 0)
+        az_row.setSpacing(4)
+        az_row.addWidget(self.min_az_spin)
+        az_row.addWidget(self.max_az_spin)
+        az_widget = QtWidgets.QWidget()
+        az_widget.setLayout(az_row)
+        layout.addWidget(az_widget, 1, 1)
+
+        layout.addWidget(QtWidgets.QLabel("EL:"), 2, 0)
+        el_row = QtWidgets.QHBoxLayout()
+        el_row.setContentsMargins(0, 0, 0, 0)
+        el_row.setSpacing(4)
+        el_row.addWidget(self.min_el_spin)
+        el_row.addWidget(self.max_el_spin)
+        el_widget = QtWidgets.QWidget()
+        el_widget.setLayout(el_row)
+        layout.addWidget(el_widget, 2, 1)
+
+        layout.addWidget(self.emergency_stop_btn, 3, 0, 1, 2)
+
+        return box
+
+    def _build_elevation_graph_box(self):
+        box = QtWidgets.QGroupBox("Elevation Graph")
+        layout = QtWidgets.QVBoxLayout(box)
+        layout.setContentsMargins(8, 12, 8, 8)
+
+        self.elevation_graph = ElevationGraphWidget()
+        layout.addWidget(self.elevation_graph)
+
+        return box
+
+    def _build_button_row(self):
+        button_row = QtWidgets.QHBoxLayout()
+        button_row.setSpacing(5)
+
+        self.start_btn = QtWidgets.QPushButton("Start")
+        self.start_btn.setFixedHeight(24)
         self.start_btn.clicked.connect(self.start_mission)
 
-        self.stop_btn = QtWidgets.QPushButton("Stop Mission")
-        self.stop_btn.setFixedHeight(26)
+        self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.stop_btn.setFixedHeight(24)
         self.stop_btn.clicked.connect(self.stop_mission)
 
-        self.refresh_btn = QtWidgets.QPushButton("Refresh Pass")
-        self.refresh_btn.setFixedHeight(26)
+        self.refresh_btn = QtWidgets.QPushButton("Refresh")
+        self.refresh_btn.setFixedHeight(24)
         self.refresh_btn.clicked.connect(self.prepare_mission_context)
 
-        self.pass_table_btn = QtWidgets.QPushButton("Open Pass Table")
-        self.pass_table_btn.setFixedHeight(26)
+        self.pass_table_btn = QtWidgets.QPushButton("Pass Table")
+        self.pass_table_btn.setFixedHeight(24)
         self.pass_table_btn.clicked.connect(self._open_pass_table)
 
+        self.open_recording_btn = QtWidgets.QPushButton("Recording")
+        self.open_recording_btn.setFixedHeight(24)
+        self.open_recording_btn.clicked.connect(self._open_recording_folder)
+
         self.clear_log_btn = QtWidgets.QPushButton("Clear Log")
-        self.clear_log_btn.setFixedHeight(26)
+        self.clear_log_btn.setFixedHeight(24)
         self.clear_log_btn.clicked.connect(self._clear_log)
 
         button_row.addWidget(self.start_btn)
         button_row.addWidget(self.stop_btn)
         button_row.addWidget(self.refresh_btn)
         button_row.addWidget(self.pass_table_btn)
+        button_row.addWidget(self.open_recording_btn)
         button_row.addWidget(self.clear_log_btn)
 
+        return button_row
+
+    def _build_log_box(self):
         log_box = QtWidgets.QGroupBox("Mission Log")
         log_layout = QtWidgets.QVBoxLayout(log_box)
         log_layout.setContentsMargins(8, 12, 8, 8)
@@ -475,7 +1082,7 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
-        self.log.setMinimumHeight(260)
+        self.log.setMinimumHeight(230)
         self.log.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Expanding,
@@ -487,23 +1094,29 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
         log_layout.addWidget(self.log, 1)
 
-        root.addLayout(title_row)
-        root.addWidget(status_box, 0)
-        root.addWidget(self.progress, 0)
-        root.addLayout(button_row)
-        root.addWidget(log_box, 1)
+        return log_box
 
-        self.setCentralWidget(central)
-
-        self.timer = QtCore.QTimer(self)
-        self.timer.setInterval(1000)
-        self.timer.timeout.connect(self._mission_tick)
-
-        self.prepare_mission_context()
+    def _on_signal_threshold_changed(self, value: int):
+        self.signal_threshold_dbfs = int(value)
 
     def _set_state(self, text: str):
-        self.state_label.setText(f"Mission State: {text}")
+        self.state_label.setText(f"State: {text}")
         self.state_big_label.setText(text)
+
+        if text == "Ready":
+            self.timeline.set_step("PASS")
+        elif text == "Calculating":
+            self.timeline.set_step("TLE")
+        elif text == "Waiting for AOS":
+            self.timeline.set_step("WAIT")
+        elif text == "Active Pass":
+            self.timeline.set_step("TRACK")
+        elif text == "Completed":
+            self.timeline.set_step("DONE")
+        elif text == "Stopped":
+            self.timeline.set_step("DONE")
+        elif text == "No TLE":
+            self.timeline.set_step("TLE")
 
     def _append_log(self, text: str):
         text = str(text)
@@ -514,7 +1127,10 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         self._last_log_message = text
 
         now = datetime.utcnow().strftime("%H:%M:%S UTC")
-        self.log.appendPlainText(f"[{now}] {text}")
+        line = f"[{now}] {text}"
+
+        self.log.appendPlainText(line)
+        self.recorder.write_log(text)
 
         cursor = self.log.textCursor()
         cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
@@ -562,14 +1178,110 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             tle = ctx.get("tle") or []
             return (
                 ctx.get("sat_name", ""),
-                ctx.get("gs_lat", 0.0),
-                ctx.get("gs_lon", 0.0),
-                ctx.get("gs_alt", 0.0),
+                round(float(ctx.get("gs_lat", 0.0)), 6),
+                round(float(ctx.get("gs_lon", 0.0)), 6),
+                round(float(ctx.get("gs_alt", 0.0)), 2),
                 tle[1] if len(tle) > 1 else "",
                 tle[2] if len(tle) > 2 else "",
             )
         except Exception:
             return None
+
+    def _get_current_rssi_dbfs(self):
+        try:
+            return int(self.main_window.sdr_panel.signal_meter.value())
+        except Exception:
+            return None
+
+    def _update_signal_status(self):
+        rssi = self._get_current_rssi_dbfs()
+
+        if rssi is None:
+            self.signal_status_label.setText("Signal: SDR unavailable")
+            self.signal_rssi_label.setText("RSSI: -- dBFS")
+            self.signal_alert_label.setText("No SDR meter")
+            self.signal_alert_label.setObjectName("SignalBad")
+            self.signal_alert_label.style().unpolish(self.signal_alert_label)
+            self.signal_alert_label.style().polish(self.signal_alert_label)
+            return False
+
+        self.signal_rssi_label.setText(f"RSSI: {rssi} dBFS")
+
+        if rssi >= self.signal_threshold_dbfs:
+            self.signal_status_label.setText("Signal: Detected")
+            self.signal_alert_label.setText("Signal detected")
+            self.signal_alert_label.setObjectName("SignalGood")
+
+            if not self.signal_detected_once:
+                self.signal_detected_once = True
+                self._append_log(f"Signal detected at {rssi} dBFS.")
+
+            detected = True
+        else:
+            self.signal_status_label.setText("Signal: Weak / none")
+            self.signal_alert_label.setText("Waiting for signal")
+            self.signal_alert_label.setObjectName("SignalBad")
+            detected = False
+
+        self.signal_alert_label.style().unpolish(self.signal_alert_label)
+        self.signal_alert_label.style().polish(self.signal_alert_label)
+
+        return detected
+
+    def _update_checklist(self):
+        ctx = self._get_current_context()
+        rssi = self._get_current_rssi_dbfs()
+
+        tle_ok = ctx is not None
+        pass_ok = self.active_pass is not None
+        sdr_ready = False
+        rotor_ready = False
+        doppler_ready = False
+
+        try:
+            sdr_ready = self.main_window.sdr_panel.sdr is not None
+        except Exception:
+            sdr_ready = False
+
+        try:
+            rotor_ready = bool(self.main_window.rotor_btn.isChecked())
+        except Exception:
+            rotor_ready = False
+
+        try:
+            doppler_ready = bool(self.main_window.start_doppler_btn.isChecked())
+        except Exception:
+            doppler_ready = False
+
+        recording_ready = self.record_folder is not None or not self.mission_running
+        signal_ok = rssi is not None and rssi >= self.signal_threshold_dbfs
+
+        self.checklist.set_items(
+            [
+                ("TLE", tle_ok, "loaded" if tle_ok else "missing"),
+                ("Pass", pass_ok, "ready" if pass_ok else "not ready"),
+                ("SDR", sdr_ready, "started" if sdr_ready else "idle"),
+                ("Doppler", doppler_ready, "enabled" if doppler_ready else "off"),
+                ("Rotor", rotor_ready, "enabled" if rotor_ready else "optional"),
+                ("Signal", signal_ok, "detected" if signal_ok else "waiting"),
+                ("Record", recording_ready, "ready" if recording_ready else "not ready"),
+            ]
+        )
+
+    def _emergency_stop_rotor(self):
+        try:
+            if self.main_window.rotor_btn.isChecked():
+                self.main_window.rotor_btn.setChecked(False)
+        except Exception:
+            pass
+
+        try:
+            if hasattr(self.main_window, "_park_rotor"):
+                self.main_window._park_rotor(force=True)
+        except Exception:
+            pass
+
+        self._append_log("Emergency rotor stop triggered.")
 
     def prepare_mission_context(self):
         ctx = self._get_current_context()
@@ -577,84 +1289,183 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         if ctx is None:
             self._set_state("No TLE")
             self.sat_label.setText("Satellite: --")
-            self.aos_label.setText("Next AOS: --")
-            self.los_label.setText("Next LOS: --")
+            self.aos_label.setText("AOS: --")
+            self.los_label.setText("LOS: --")
             self.tca_label.setText("TCA: --")
-            self.max_el_label.setText("Max Elevation: --")
+            self.max_el_label.setText("Max EL: --")
             self.countdown_label.setText("Countdown: --")
-            self.gs_label.setText("Ground Station: --")
+            self.gs_label.setText("GS: --")
+            self.quality_label.setText("Quality: --")
+            self.recording_label.setText("Recording: Off")
             self.progress.setValue(0)
+            self.elevation_graph.clear_profile()
             self._append_log("No valid TLE found. Load/select a satellite first.")
+            self._update_checklist()
             return
 
         ctx_key = self._context_key(ctx)
 
         self.sat_label.setText(f"Satellite: {ctx['sat_name']}")
         self.gs_label.setText(
-            f"Ground Station: {ctx['gs_lat']:.4f}, {ctx['gs_lon']:.4f}, {ctx['gs_alt']:.1f} m"
+            f"GS: {ctx['gs_lat']:.4f}, {ctx['gs_lon']:.4f}, {ctx['gs_alt']:.1f} m"
         )
-
-        try:
-            self.main_window.tle_panel._on_propagate()
-        except Exception:
-            pass
 
         if ctx_key == self._last_context_key and self.active_pass is not None:
             self._append_log("Mission context unchanged. Existing pass retained.")
+            self._update_checklist()
             return
 
-        self._last_context_key = ctx_key
+        if self._pass_thread is not None and self._pass_thread.isRunning():
+            self._append_log("Pass calculation already running.")
+            return
 
-        self.pass_list = compute_next_passes(
+        self._pending_context_key = ctx_key
+        self._set_state("Calculating")
+        self.aos_label.setText("AOS: calculating...")
+        self.los_label.setText("LOS: calculating...")
+        self.tca_label.setText("TCA: calculating...")
+        self.max_el_label.setText("Max EL: --")
+        self.quality_label.setText("Quality: calculating...")
+        self.progress.setValue(0)
+        self.elevation_graph.clear_profile()
+        self._append_log("Calculating next pass in background...")
+
+        self._pass_thread = QtCore.QThread(self)
+        self._pass_worker = PassComputeWorker(
+            ctx_key=ctx_key,
             tle=ctx["tle"],
             gs_lat=ctx["gs_lat"],
             gs_lon=ctx["gs_lon"],
-            hours=24,
-            step_s=60,
-            max_passes=5,
         )
+        self._pass_worker.moveToThread(self._pass_thread)
+
+        self._pass_thread.started.connect(self._pass_worker.run)
+        self._pass_worker.finished.connect(self._on_pass_worker_finished)
+        self._pass_worker.finished.connect(self._pass_thread.quit)
+        self._pass_worker.finished.connect(self._pass_worker.deleteLater)
+        self._pass_thread.finished.connect(self._pass_thread.deleteLater)
+        self._pass_thread.finished.connect(self._clear_pass_thread_refs)
+
+        self._pass_thread.start()
+        self._update_checklist()
+
+    def _clear_pass_thread_refs(self):
+        self._pass_thread = None
+        self._pass_worker = None
+
+    def _on_pass_worker_finished(self, ctx_key, passes, error: str):
+        if ctx_key != self._pending_context_key:
+            return
+
+        ctx = self._get_current_context()
+
+        if ctx is None:
+            return
+
+        if error:
+            self.active_pass = None
+            self.pass_list = []
+            self._set_state("No Pass Found")
+            self.aos_label.setText("AOS: --")
+            self.los_label.setText("LOS: --")
+            self.tca_label.setText("TCA: --")
+            self.max_el_label.setText("Max EL: --")
+            self.quality_label.setText("Quality: --")
+            self.elevation_graph.clear_profile()
+            self._append_log(f"Pass calculation failed: {error}")
+            self._update_checklist()
+            return
+
+        self.pass_list = list(passes or [])
 
         if not self.pass_list:
             self.active_pass = None
             self._set_state("No Pass Found")
-            self.aos_label.setText("Next AOS: --")
-            self.los_label.setText("Next LOS: --")
+            self.aos_label.setText("AOS: --")
+            self.los_label.setText("LOS: --")
             self.tca_label.setText("TCA: --")
-            self.max_el_label.setText("Max Elevation: --")
+            self.max_el_label.setText("Max EL: --")
+            self.quality_label.setText("Quality: --")
             self.countdown_label.setText("Countdown: --")
             self.progress.setValue(0)
+            self.elevation_graph.clear_profile()
             self._append_log("No visible pass found in next 24 hours.")
+            self._update_checklist()
             return
 
         self.active_pass = self.pass_list[0]
+        self._last_context_key = ctx_key
 
-        self.aos_label.setText(f"Next AOS: {_format_dt(self.active_pass['aos'])}")
-        self.los_label.setText(f"Next LOS: {_format_dt(self.active_pass['los'])}")
+        self.aos_label.setText(f"AOS: {_format_dt(self.active_pass['aos'])}")
+        self.los_label.setText(f"LOS: {_format_dt(self.active_pass['los'])}")
         self.tca_label.setText(f"TCA: {_format_dt(self.active_pass['tca'])}")
-        self.max_el_label.setText(f"Max Elevation: {self.active_pass['max_el']:.1f}°")
+        self.max_el_label.setText(f"Max EL: {self.active_pass['max_el']:.1f}°")
+        self.quality_label.setText(
+            f"Quality: {self.active_pass['score_label']} ({self.active_pass['score']}/100)"
+        )
+
+        self.elevation_graph.set_profile(self.active_pass.get("profile", []))
+
         self._set_state("Ready")
+        self.timeline.set_step("PASS")
         self.progress.setValue(0)
 
         self._append_log(
             f"Mission prepared for {ctx['sat_name']} | "
-            f"AOS {_format_dt(self.active_pass['aos'])} | "
-            f"LOS {_format_dt(self.active_pass['los'])}"
+            f"AOS {_format_short_dt(self.active_pass['aos'])} | "
+            f"LOS {_format_short_dt(self.active_pass['los'])} | "
+            f"Quality {self.active_pass['score_label']}"
         )
+
+        self._update_checklist()
 
     def start_mission(self):
         if self.active_pass is None:
             self.prepare_mission_context()
+            self._append_log("Mission will start after pass calculation is ready.")
+            return
 
-        if self.active_pass is None:
-            self._append_log("Mission cannot start because no pass is available.")
+        ctx = self._get_current_context()
+
+        if ctx is None:
+            self._append_log("Mission cannot start because TLE context is missing.")
             return
 
         self.mission_running = True
         self.tracking_started_by_mission = False
+        self.signal_detected_once = False
+
+        pass_info = {
+            "satellite": ctx["sat_name"],
+            "ground_station": {
+                "lat": ctx["gs_lat"],
+                "lon": ctx["gs_lon"],
+                "alt_m": ctx["gs_alt"],
+            },
+            "aos": self.active_pass["aos"],
+            "tca": self.active_pass["tca"],
+            "los": self.active_pass["los"],
+            "max_el": self.active_pass["max_el"],
+            "duration_s": self.active_pass["duration_s"],
+            "score": self.active_pass["score"],
+            "score_label": self.active_pass["score_label"],
+        }
+
+        self.record_folder = self.recorder.start(ctx["sat_name"], pass_info)
+        self.recording_label.setText(f"Recording: {self.record_folder.name}")
+
+        try:
+            if hasattr(self.main_window.sdr_panel, "start_auto_recording"):
+                self.main_window.sdr_panel.start_auto_recording(self.record_folder)
+        except Exception:
+            pass
+
         self.timer.start()
 
         self._set_state("Waiting for AOS")
+        self.timeline.set_step("WAIT")
         self._append_log("Mission started. Waiting for AOS.")
+        self._update_checklist()
 
     def stop_mission(self):
         self.mission_running = False
@@ -672,13 +1483,31 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
+        try:
+            if hasattr(self.main_window.sdr_panel, "stop_auto_recording"):
+                self.main_window.sdr_panel.stop_auto_recording()
+        except Exception:
+            pass
+
+        stopped_folder = self.recorder.stop()
+
         self._set_state("Stopped")
+        self.timeline.set_step("DONE")
         self.progress.setValue(0)
+
+        if stopped_folder:
+            self.recording_label.setText(f"Saved: {stopped_folder.name}")
+        else:
+            self.recording_label.setText("Recording: Off")
+
         self._append_log("Mission stopped by operator.")
+        self._update_checklist()
 
     def _activate_tracking(self):
         if self.tracking_started_by_mission:
             return
+
+        self.timeline.set_step("AOS")
 
         try:
             if not self.main_window.start_doppler_btn.isChecked():
@@ -693,17 +1522,34 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             pass
 
         try:
+            safety_enabled = self.rotor_safety_chk.isChecked()
+
+            if safety_enabled:
+                if hasattr(self.main_window, "set_rotor_safety"):
+                    self.main_window.set_rotor_safety(
+                        enabled=True,
+                        min_az=float(self.min_az_spin.value()),
+                        max_az=float(self.max_az_spin.value()),
+                        min_el=float(self.min_el_spin.value()),
+                        max_el=float(self.max_el_spin.value()),
+                    )
+
             if not self.main_window.rotor_btn.isChecked():
                 self.main_window.rotor_btn.setChecked(True)
+
         except Exception:
             pass
 
+        self.timeline.set_step("TRACK")
         self.tracking_started_by_mission = True
         self._append_log("AOS reached. Doppler, tracking, and rotor enabled.")
+        self._update_checklist()
 
     def _complete_mission(self):
         self.mission_running = False
         self.timer.stop()
+
+        self.timeline.set_step("LOS")
 
         try:
             if self.main_window.track_btn.isChecked():
@@ -717,22 +1563,43 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
+        try:
+            if hasattr(self.main_window.sdr_panel, "stop_auto_recording"):
+                self.main_window.sdr_panel.stop_auto_recording()
+        except Exception:
+            pass
+
+        stopped_folder = self.recorder.stop()
+
         self._set_state("Completed")
+        self.timeline.set_step("DONE")
         self.progress.setValue(100)
+
+        if stopped_folder:
+            self.recording_label.setText(f"Saved: {stopped_folder.name}")
+        else:
+            self.recording_label.setText("Recording: Off")
+
         self._append_log("LOS reached. Mission completed and rotor parked.")
+        self._update_checklist()
 
     def _mission_tick(self):
         if not self.mission_running or self.active_pass is None:
             return
 
+        self._update_signal_status()
+        self._update_checklist()
+
         now = datetime.utcnow()
         aos = self.active_pass["aos"]
+        tca = self.active_pass["tca"]
         los = self.active_pass["los"]
 
         if now < aos:
             seconds_left = (aos - now).total_seconds()
             self._set_state("Waiting for AOS")
-            self.countdown_label.setText(f"Countdown to AOS: {_format_time_left(seconds_left)}")
+            self.timeline.set_step("WAIT")
+            self.countdown_label.setText(f"Countdown: {_format_time_left(seconds_left)}")
             self.progress.setValue(0)
             return
 
@@ -743,9 +1610,14 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             elapsed = max(0.0, (now - aos).total_seconds())
             percent = int(max(0, min(100, (elapsed / total) * 100)))
 
+            if now >= tca:
+                self.timeline.set_step("TCA")
+            else:
+                self.timeline.set_step("TRACK")
+
             self._set_state("Active Pass")
             self.countdown_label.setText(
-                f"Time to LOS: {_format_time_left((los - now).total_seconds())}"
+                f"To LOS: {_format_time_left((los - now).total_seconds())}"
             )
             self.progress.setValue(percent)
             return
@@ -772,6 +1644,19 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         win.raise_()
         win.activateWindow()
         self._pass_window = win
+
+    def _open_recording_folder(self):
+        if self.record_folder is None:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Recording Folder",
+                "No recording folder has been created yet.",
+            )
+            return
+
+        QtGui.QDesktopServices.openUrl(
+            QtCore.QUrl.fromLocalFile(str(self.record_folder))
+        )
 
     def show_on_preferred_screen(self, screen_index: int = 1):
         screens = QtWidgets.QApplication.screens()

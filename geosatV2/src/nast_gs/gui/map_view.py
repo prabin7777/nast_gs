@@ -9,7 +9,13 @@ class MapWindow(QtWidgets.QMainWindow):
     This version avoids WebGL/Three.js for 3D mode.
     3D mode is drawn using normal HTML canvas, so it is much more stable inside QtWebEngine.
 
-    Compatible with:
+    Corrected:
+    - Back-side orbit path is shown faintly instead of disappearing completely.
+    - Front-side orbit path is shown clearly.
+    - 3D globe is throttled to about 30 FPS for smoother overall performance.
+    - Canvas resize is optimized to avoid unnecessary redraw/load.
+    - Street view remains default.
+    - Compatible with your current main_window.py calls:
         set_track("SAT NAME", points)
         set_satellite("SAT NAME", lat, lon)
         set_ground_station(lat, lon)
@@ -484,6 +490,10 @@ class MapWindow(QtWidgets.QMainWindow):
             }
         }
 
+        function markGlobeDirty() {
+            globeNeedsRender = true;
+        }
+
         function clearCurrentTrack() {
             if (map !== null) {
                 currentTrackLayers.forEach(function(layer) {
@@ -530,8 +540,10 @@ class MapWindow(QtWidgets.QMainWindow):
         function show3DGlobe() {
             mapDiv.style.display = "none";
             globeContainer.style.display = "block";
+
             resizeGlobeCanvas();
-            renderGlobe();
+            markGlobeDirty();
+            renderGlobe(true);
         }
 
         function setBaseLayer(mode) {
@@ -586,7 +598,8 @@ class MapWindow(QtWidgets.QMainWindow):
             document.body.classList.add("theme-" + currentSoftwareTheme);
 
             redrawCurrent2DObjects();
-            renderGlobe();
+            markGlobeDirty();
+            renderGlobe(true);
         }
 
         function createSatelliteIcon() {
@@ -729,7 +742,9 @@ class MapWindow(QtWidgets.QMainWindow):
 
             draw2DTrackSegments(currentTrackSegments);
             rebuildGlobeTrackCache();
-            renderGlobe();
+
+            markGlobeDirty();
+            renderGlobe(true);
         }
 
         function setSatellite(satName, lat, lon, rxActive, txActive) {
@@ -762,7 +777,8 @@ class MapWindow(QtWidgets.QMainWindow):
                 }
             }
 
-            renderGlobe();
+            markGlobeDirty();
+            renderGlobe(true);
         }
 
         function renderGroundStation2D() {
@@ -792,7 +808,9 @@ class MapWindow(QtWidgets.QMainWindow):
             gsLon = lon;
 
             renderGroundStation2D();
-            renderGlobe();
+
+            markGlobeDirty();
+            renderGlobe(true);
 
             if (map !== null && currentBaseMode !== "3d") {
                 map.setView([lat, lon], 4);
@@ -830,19 +848,38 @@ class MapWindow(QtWidgets.QMainWindow):
 
         var globeTrackCache = [];
         var animationIndex = 0.0;
-        var animationSpeed = 0.030;
+        var animationSpeed = 0.020;
+
+        var globeNeedsRender = true;
+        var lastGlobeFrameTime = 0;
+        var globeFrameIntervalMs = 33;
+
+        var canvasCssW = 0;
+        var canvasCssH = 0;
 
         function resizeGlobeCanvas() {
             var rect = globeContainer.getBoundingClientRect();
             var dpr = window.devicePixelRatio || 1;
 
-            globeCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
-            globeCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+            var cssW = Math.max(1, Math.floor(rect.width));
+            var cssH = Math.max(1, Math.floor(rect.height));
 
-            globeCanvas.style.width = rect.width + "px";
-            globeCanvas.style.height = rect.height + "px";
+            if (cssW === canvasCssW && cssH === canvasCssH) {
+                return;
+            }
+
+            canvasCssW = cssW;
+            canvasCssH = cssH;
+
+            globeCanvas.width = Math.max(1, Math.floor(cssW * dpr));
+            globeCanvas.height = Math.max(1, Math.floor(cssH * dpr));
+
+            globeCanvas.style.width = cssW + "px";
+            globeCanvas.style.height = cssH + "px";
 
             globeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            globeNeedsRender = true;
         }
 
         function degToRad(v) {
@@ -909,7 +946,7 @@ class MapWindow(QtWidgets.QMainWindow):
             };
         }
 
-        function drawProjectedLine(points, color, width, alpha) {
+        function drawProjectedLine(points, color, width, alpha, drawBackSide) {
             if (!points || points.length < 2) {
                 return;
             }
@@ -925,7 +962,7 @@ class MapWindow(QtWidgets.QMainWindow):
             for (var i = 0; i < points.length; i++) {
                 var p = projectLatLon(points[i][0], points[i][1], points[i][2] || 0.0);
 
-                if (p.z < -0.08) {
+                if (!drawBackSide && p.z < -0.08) {
                     drawing = false;
                     continue;
                 }
@@ -952,7 +989,7 @@ class MapWindow(QtWidgets.QMainWindow):
                     pts.push([lat, lon, 0.002]);
                 }
 
-                drawProjectedLine(pts, p.earthGrid, 1, 0.65);
+                drawProjectedLine(pts, p.earthGrid, 1, 0.65, false);
             }
 
             for (var lon2 = -180; lon2 < 180; lon2 += 30) {
@@ -962,7 +999,7 @@ class MapWindow(QtWidgets.QMainWindow):
                     pts2.push([lat2, lon2, 0.002]);
                 }
 
-                drawProjectedLine(pts2, p.earthGrid, 1, 0.55);
+                drawProjectedLine(pts2, p.earthGrid, 1, 0.55, false);
             }
 
             var equator = [];
@@ -971,7 +1008,7 @@ class MapWindow(QtWidgets.QMainWindow):
                 equator.push([0, lon3, 0.003]);
             }
 
-            drawProjectedLine(equator, p.earthGrid, 1.4, 0.85);
+            drawProjectedLine(equator, p.earthGrid, 1.4, 0.85, false);
         }
 
         function drawSimpleLandMasses() {
@@ -986,7 +1023,7 @@ class MapWindow(QtWidgets.QMainWindow):
             ];
 
             for (var i = 0; i < landLines.length; i++) {
-                drawProjectedLine(landLines[i], p.land, 4, 0.45);
+                drawProjectedLine(landLines[i], p.land, 4, 0.45, false);
             }
         }
 
@@ -1006,29 +1043,26 @@ class MapWindow(QtWidgets.QMainWindow):
                     globeTrackCache.push([pt[0], pt[1], 0.080]);
                 });
             });
+
+            animationIndex = 0.0;
+            markGlobeDirty();
         }
 
         function drawGlobeTrack() {
-            if (!currentTrackSegments) {
+            if (!globeTrackCache || globeTrackCache.length < 2) {
                 return;
             }
 
             var p = getPalette();
 
-            currentTrackSegments.forEach(function(seg) {
-                if (!seg || seg.length < 2) {
-                    return;
-                }
+            // Faint back-side orbit. This prevents the red path from looking broken or too far apart.
+            drawProjectedLine(globeTrackCache, p.path, 1.2, 0.22, true);
 
-                var pts = [];
+            // Clear front-side orbit outline.
+            drawProjectedLine(globeTrackCache, p.pathOutline, 4, 0.90, false);
 
-                seg.forEach(function(pt) {
-                    pts.push([pt[0], pt[1], 0.080]);
-                });
-
-                drawProjectedLine(pts, p.pathOutline, 4, 0.90);
-                drawProjectedLine(pts, p.path, 2, 1.00);
-            });
+            // Clear front-side red orbit.
+            drawProjectedLine(globeTrackCache, p.path, 2, 1.00, false);
         }
 
         function drawGlobeMarker(lat, lon, color, border, size, label) {
@@ -1085,12 +1119,18 @@ class MapWindow(QtWidgets.QMainWindow):
             ];
         }
 
-        function renderGlobe() {
+        function renderGlobe(forceRender) {
             if (currentBaseMode !== "3d") {
                 return;
             }
 
             resizeGlobeCanvas();
+
+            if (!forceRender && !globeNeedsRender) {
+                return;
+            }
+
+            globeNeedsRender = false;
 
             var rect = globeContainer.getBoundingClientRect();
             var w = rect.width;
@@ -1188,7 +1228,7 @@ class MapWindow(QtWidgets.QMainWindow):
 
             globeRotLat = Math.max(-1.35, Math.min(1.35, globeRotLat));
 
-            renderGlobe();
+            markGlobeDirty();
         });
 
         globeContainer.addEventListener("wheel", function(e) {
@@ -1201,7 +1241,7 @@ class MapWindow(QtWidgets.QMainWindow):
             globeZoom -= e.deltaY * 0.001;
             globeZoom = Math.max(0.65, Math.min(1.55, globeZoom));
 
-            renderGlobe();
+            markGlobeDirty();
         });
 
         window.addEventListener("resize", function() {
@@ -1210,12 +1250,17 @@ class MapWindow(QtWidgets.QMainWindow):
             }
 
             resizeGlobeCanvas();
-            renderGlobe();
+            markGlobeDirty();
+            renderGlobe(true);
         });
 
-        function globeAnimationLoop() {
+        function globeAnimationLoop(timestamp) {
             if (currentBaseMode === "3d") {
-                renderGlobe();
+                if (!lastGlobeFrameTime || timestamp - lastGlobeFrameTime >= globeFrameIntervalMs) {
+                    lastGlobeFrameTime = timestamp;
+                    globeNeedsRender = true;
+                    renderGlobe(false);
+                }
             }
 
             requestAnimationFrame(globeAnimationLoop);

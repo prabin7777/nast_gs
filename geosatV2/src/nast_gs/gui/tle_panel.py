@@ -660,7 +660,7 @@ class TLEPanel(QtWidgets.QWidget):
 
         self.satellite_combo.blockSignals(False)
 
-        self.loaded_count_label.setText(f"Loaded: {len(items)}")
+        self.loaded_count_label.setText(f"Loaded Sat: {len(items)}")
 
         if not items:
             self.tle_text.clear()
