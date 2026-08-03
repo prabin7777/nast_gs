@@ -47,6 +47,99 @@ def _is_light_theme() -> bool:
     return str(app.property("theme_name") or "dark").lower() == "light"
 
 
+GLOBAL_SOFT_ROUNDED_ACTIVE_QSS = """
+/* GLOBAL_SOFT_ROUNDED_ACTIVE_STYLE */
+
+QGroupBox {
+    border-radius: 7px;
+}
+
+QPushButton {
+    border-radius: 6px;
+    padding-left: 8px;
+    padding-right: 8px;
+    font-weight: normal;
+}
+
+QLineEdit,
+QTextEdit,
+QPlainTextEdit,
+QComboBox,
+QSpinBox,
+QDoubleSpinBox,
+QTableWidget,
+QTableView,
+QProgressBar {
+    border-radius: 5px;
+}
+
+QTabWidget::pane,
+QFrame,
+QScrollArea {
+    border-radius: 6px;
+}
+
+QSplitter::handle,
+QSplitter::handle:horizontal {
+    background-color: #4A4A4A;
+    border: 0px solid transparent;
+    border-radius: 3px;
+    width: 7px;
+}
+
+QSplitter::handle:hover,
+QSplitter::handle:horizontal:hover {
+    background-color: #6A6A6A;
+}
+
+QPushButton:checked,
+QPushButton[activeWorking="true"] {
+    background-color: #ADD8E6;
+    color: #111111;
+    border: 1px solid #6CA6C1;
+    border-radius: 6px;
+    font-weight: normal;
+}
+
+QPushButton:checked:hover,
+QPushButton[activeWorking="true"]:hover {
+    background-color: #BFEAF7;
+    color: #111111;
+    border: 1px solid #5C9BB8;
+}
+
+QPushButton:checked:pressed,
+QPushButton[activeWorking="true"]:pressed {
+    background-color: #9CCFE0;
+    color: #111111;
+    border: 1px solid #4F8DAA;
+}
+"""
+
+
+def apply_soft_rounded_active_style(app):
+    if app is None:
+        return
+
+    current_qss = app.styleSheet()
+    marker = "/* GLOBAL_SOFT_ROUNDED_ACTIVE_STYLE */"
+
+    if marker in current_qss:
+        current_qss = current_qss.split(marker)[0].rstrip()
+
+    app.setStyleSheet(current_qss + "\n\n" + GLOBAL_SOFT_ROUNDED_ACTIVE_QSS)
+
+
+def set_button_active_working(button, active: bool):
+    try:
+        button.setProperty("activeWorking", "true" if active else "false")
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
+    except Exception:
+        pass
+
+
 class InfoIconLabel(QtWidgets.QLabel):
     def __init__(self, parent_box: QtWidgets.QGroupBox, info_text: str):
         super().__init__("i", parent_box)
@@ -567,6 +660,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if app is not None:
             apply_theme(app, self.current_theme)
+            apply_soft_rounded_active_style(app)
 
         central = QtWidgets.QWidget()
         root_layout = QtWidgets.QVBoxLayout(central)
@@ -575,9 +669,18 @@ class MainWindow(QtWidgets.QMainWindow):
 
         root_layout.addWidget(self._build_header(), 0)
 
-        self.main_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-        self.main_splitter.setHandleWidth(8)
-        self.main_splitter.setChildrenCollapsible(False)
+        # Main body layout:
+        # Outer splitter: TLE panel width is draggable.
+        # Inner splitter: SDR/right panel width is draggable.
+        # Opaque resize is disabled to reduce QtWebEngine map paint-over while dragging.
+        splitter_qss = self._splitter_style_for_theme()
+
+        self.body_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        self.body_splitter.setObjectName("BodySplitter")
+        self.body_splitter.setChildrenCollapsible(False)
+        self.body_splitter.setHandleWidth(7)
+        self.body_splitter.setOpaqueResize(True)
+        self.body_splitter.setStyleSheet(splitter_qss)
 
         self.tle_panel = TLEPanel()
         self.tle_panel.propagate_requested.connect(self.on_propagate)
@@ -589,11 +692,17 @@ class MainWindow(QtWidgets.QMainWindow):
 
         left_scroll = QtWidgets.QScrollArea()
         left_scroll.setWidgetResizable(True)
+        left_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        left_scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         left_scroll.setWidget(self.tle_panel)
-        left_scroll.setMinimumWidth(360)
-        left_scroll.setMaximumWidth(430)
 
-        self.main_splitter.addWidget(left_scroll)
+        # TLE panel draggable limits: smaller than before, but still readable.
+        left_scroll.setMinimumWidth(370)
+        left_scroll.setMaximumWidth(450)
+        left_scroll.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
 
         self.map = MapWindow()
 
@@ -603,27 +712,50 @@ class MainWindow(QtWidgets.QMainWindow):
             pass
 
         center_container = QtWidgets.QWidget()
-        center_container.setMinimumWidth(620)
+        center_container.setMinimumWidth(420)
+        center_container.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
 
         center_layout = QtWidgets.QVBoxLayout(center_container)
         center_layout.setContentsMargins(0, 0, 0, 0)
         center_layout.setSpacing(0)
         center_layout.addWidget(self.map.view, 1)
 
-        self.main_splitter.addWidget(center_container)
-
         right_panel = self._build_right_panel()
+
+        # SDR/right panel draggable limits.
         right_panel.setMinimumWidth(360)
-        right_panel.setMaximumWidth(430)
+        right_panel.setMaximumWidth(460)
+        right_panel.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
 
-        self.main_splitter.addWidget(right_panel)
+        self.map_right_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        self.map_right_splitter.setObjectName("MapRightSplitter")
+        self.map_right_splitter.setChildrenCollapsible(False)
+        self.map_right_splitter.setHandleWidth(7)
+        self.map_right_splitter.setOpaqueResize(True)
+        self.map_right_splitter.setStyleSheet(splitter_qss)
 
-        self.main_splitter.setStretchFactor(0, 0)
-        self.main_splitter.setStretchFactor(1, 1)
-        self.main_splitter.setStretchFactor(2, 0)
-        self.main_splitter.setSizes([380, 880, 390])
+        self.map_right_splitter.addWidget(center_container)
+        self.map_right_splitter.addWidget(right_panel)
+        self.map_right_splitter.setStretchFactor(0, 1)
+        self.map_right_splitter.setStretchFactor(1, 0)
+        self.map_right_splitter.setSizes([790, 390])
 
-        root_layout.addWidget(self.main_splitter, 1)
+        self.body_splitter.addWidget(left_scroll)
+        self.body_splitter.addWidget(self.map_right_splitter)
+        self.body_splitter.setStretchFactor(0, 0)
+        self.body_splitter.setStretchFactor(1, 1)
+
+        # Default TLE width is now smaller; user can drag it between 380 and 460.
+        self.body_splitter.setSizes([390, 1190])
+
+        root_layout.addWidget(self.body_splitter, 1)
+        self._refresh_splitter_styles()
 
         self.setCentralWidget(central)
 
@@ -745,6 +877,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.start_doppler_btn = QtWidgets.QPushButton("Start Doppler Updates")
         self.start_doppler_btn.setCheckable(True)
+        self.start_doppler_btn.setProperty("activeWorkingButton", True)
         self.start_doppler_btn.setFixedHeight(24)
         self.start_doppler_btn.toggled.connect(self.on_toggle_doppler)
         sdr_layout.addWidget(self.start_doppler_btn)
@@ -767,6 +900,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.track_btn = QtWidgets.QPushButton("Start Tracking")
         self.track_btn.setCheckable(True)
+        self.track_btn.setProperty("activeWorkingButton", True)
         self.track_btn.setFixedHeight(24)
         self.track_btn.toggled.connect(self._on_toggle_tracking)
         tracking_layout.addWidget(self.track_btn)
@@ -812,6 +946,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.rotor_btn = QtWidgets.QPushButton("Enable Rotor")
         self.rotor_btn.setCheckable(True)
+        self.rotor_btn.setProperty("activeWorkingButton", True)
         self.rotor_btn.setFixedHeight(24)
         self.rotor_btn.toggled.connect(self._on_toggle_rotor)
         rotor_layout.addWidget(self.rotor_btn)
@@ -839,16 +974,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self.current_theme = "dark"
             self.theme_btn.setText("Light Mode")
 
+        if app is not None:
+            app.setProperty("theme_name", self.current_theme)
+            app.setProperty("current_theme", self.current_theme)
+
         apply_theme(app, self.current_theme)
+        apply_soft_rounded_active_style(app)
+        self._refresh_splitter_styles()
 
         try:
             self.map.set_theme(self.current_theme)
-        except Exception:
-            pass
-
-        try:
-            if hasattr(self.sdr_panel, "refresh_theme_styles"):
-                self.sdr_panel.refresh_theme_styles()
         except Exception:
             pass
 
@@ -860,17 +995,77 @@ class MainWindow(QtWidgets.QMainWindow):
 
         try:
             if self.mission_window is not None:
-                self.mission_window.update()
+                if hasattr(self.mission_window, "refresh_theme_styles"):
+                    self.mission_window.refresh_theme_styles(self.current_theme)
+                else:
+                    self.mission_window.update()
         except Exception:
             pass
 
         try:
             if self.pass_prediction_window is not None:
-                self.pass_prediction_window.update()
+                if hasattr(self.pass_prediction_window, "refresh_theme_styles"):
+                    self.pass_prediction_window.refresh_theme_styles(self.current_theme)
+                else:
+                    self.pass_prediction_window.update()
         except Exception:
             pass
 
-        self.statusBar().showMessage(f"Theme changed to {self.current_theme.title()} Mode")
+        try:
+            if hasattr(self, "tle_panel") and hasattr(self.tle_panel, "_force_tle_preview_default_size"):
+                QtCore.QTimer.singleShot(0, self.tle_panel._force_tle_preview_default_size)
+                QtCore.QTimer.singleShot(120, self.tle_panel._force_tle_preview_default_size)
+                QtCore.QTimer.singleShot(300, self.tle_panel._force_tle_preview_default_size)
+        except Exception:
+            pass
+
+        self.statusBar().showMessage(
+            f"Theme changed to {self.current_theme.title()} Mode"
+        )
+
+    def _splitter_style_for_theme(self) -> str:
+        if str(getattr(self, "current_theme", "dark")).lower() == "light":
+            return """
+            QSplitter#BodySplitter::handle,
+            QSplitter#MapRightSplitter::handle {
+                background-color: #D0D0D0;
+                border: 0px solid transparent;
+                border-radius: 3px;
+                width: 7px;
+            }
+
+            QSplitter#BodySplitter::handle:hover,
+            QSplitter#MapRightSplitter::handle:hover {
+                background-color: #B8DFF0;
+            }
+            """
+
+        return """
+        QSplitter#BodySplitter::handle,
+        QSplitter#MapRightSplitter::handle {
+            background-color: #4A4A4A;
+            border: 0px solid transparent;
+            border-radius: 3px;
+            width: 7px;
+        }
+
+        QSplitter#BodySplitter::handle:hover,
+        QSplitter#MapRightSplitter::handle:hover {
+            background-color: #6A6A6A;
+        }
+        """
+
+    def _refresh_splitter_styles(self):
+        try:
+            qss = self._splitter_style_for_theme()
+
+            if hasattr(self, "body_splitter"):
+                self.body_splitter.setStyleSheet(qss)
+
+            if hasattr(self, "map_right_splitter"):
+                self.map_right_splitter.setStyleSheet(qss)
+        except Exception:
+            pass
 
     def _load_config_values(self):
         cfg = load_config() or {}
@@ -914,6 +1109,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
             if self.mission_window is None:
                 self.mission_window = MissionControlWindow(self)
+
+            try:
+                if hasattr(self.mission_window, "refresh_theme_styles"):
+                    self.mission_window.refresh_theme_styles(self.current_theme)
+            except Exception:
+                pass
 
             try:
                 self.mission_window.prepare_mission_context()

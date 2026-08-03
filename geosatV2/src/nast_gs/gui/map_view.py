@@ -1,43 +1,43 @@
-from PyQt6 import QtWidgets, QtWebEngineWidgets
+from PyQt6 import QtWidgets, QtWebEngineWidgets, QtCore
 import json
 
 
 class MapWindow(QtWidgets.QMainWindow):
     """
-    Street + Satellite + Canvas 3D Earth map.
+    Stable optimized map_view.py
 
-    This version avoids WebGL/Three.js for 3D mode.
-    3D mode is drawn using normal HTML canvas, so it is much more stable inside QtWebEngine.
+    Keeps same UI:
+    - Street
+    - Satellite
+    - 3D Model
 
-    Corrected:
-    - Back-side orbit path is shown faintly instead of disappearing completely.
-    - Front-side orbit path is shown clearly.
-    - 3D globe is throttled to about 30 FPS for smoother overall performance.
-    - Canvas resize is optimized to avoid unnecessary redraw/load.
-    - Street view remains default.
-    - Compatible with your current main_window.py calls:
-        set_track("SAT NAME", points)
-        set_satellite("SAT NAME", lat, lon)
-        set_ground_station(lat, lon)
-        set_satellite_name(name)
-        set_theme("dark" / "light")
+    No added buttons.
+    No Fast 2D.
+    No GS territory circle.
+
+    Performance changes:
+    - Removed heavy polyline arrow decorator.
+    - Reduced track points before sending to JavaScript.
+    - Leaflet animations disabled.
+    - Track lines are non-interactive.
+    - 3D animation runs only in 3D mode.
+    - Map recenters only once after ground station is set.
     """
 
-    HTML_TEMPLATE = """
+    HTML_TEMPLATE = r"""
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
       <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-      <script src="https://cdn.jsdelivr.net/npm/leaflet-polylinedecorator@1.6.0/dist/leaflet.polylineDecorator.min.js"></script>
 
       <style>
         html, body {
-            height: 100%;
             width: 100%;
+            height: 100%;
             margin: 0;
             padding: 0;
             overflow: hidden;
@@ -55,28 +55,26 @@ class MapWindow(QtWidgets.QMainWindow):
             color: #111111;
         }
 
-        #map,
-        #globeContainer {
+        #map {
             position: absolute;
             left: 0;
             top: 0;
-            height: 100%;
             width: 100%;
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
-        }
-
-        #map {
-            display: block;
+            height: 100%;
             z-index: 1;
             background: #dfe7ef;
         }
 
         #globeContainer {
-            display: none;
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
             z-index: 2;
+            display: none;
             background: #050505;
+            overflow: hidden;
         }
 
         body.theme-light #globeContainer {
@@ -84,9 +82,6 @@ class MapWindow(QtWidgets.QMainWindow):
         }
 
         #globeCanvas {
-            position: absolute;
-            left: 0;
-            top: 0;
             width: 100%;
             height: 100%;
             display: block;
@@ -97,104 +92,25 @@ class MapWindow(QtWidgets.QMainWindow):
             position: absolute;
             left: 12px;
             bottom: 12px;
-            z-index: 20;
-            padding: 6px 8px;
+            z-index: 100;
+            padding: 7px 9px;
             font-size: 11px;
             background: #ffffff;
             color: #111111;
             border: 1px solid #bbbbbb;
-        }
-
-        #globeHint {
-            position: absolute;
-            left: 10px;
-            bottom: 8px;
-            z-index: 20;
-            padding: 4px 6px;
-            font-size: 10px;
-            border-radius: 0;
-            pointer-events: none;
-        }
-
-        body.theme-dark #globeHint {
-            background: rgba(35, 35, 35, 0.88);
-            color: #ffffff;
-            border: 1px solid #555555;
-        }
-
-        body.theme-light #globeHint {
-            background: rgba(255, 255, 255, 0.90);
-            color: #111111;
-            border: 1px solid #cfcfcf;
-        }
-
-        .leaflet-container {
-            background: #dfe7ef;
-        }
-
-        .leaflet-control-zoom {
-            box-shadow: none !important;
-            border-radius: 0 !important;
-        }
-
-        .leaflet-control-zoom a {
-            width: 24px !important;
-            height: 24px !important;
-            line-height: 24px !important;
-            font-size: 16px !important;
-            font-weight: bold;
-            border-radius: 0 !important;
-            box-shadow: none !important;
-        }
-
-        body.theme-dark .leaflet-control-zoom a {
-            background: #2f2f2f !important;
-            color: #ffffff !important;
-            border: 1px solid #4d4d4d !important;
-        }
-
-        body.theme-light .leaflet-control-zoom a {
-            background: #ffffff !important;
-            color: #111111 !important;
-            border: 1px solid #c8c8c8 !important;
-        }
-
-        .leaflet-control-attribution {
-            font-size: 10px !important;
-            box-shadow: none !important;
-            border-radius: 0 !important;
-            padding: 2px 4px !important;
-        }
-
-        body.theme-dark .leaflet-control-attribution {
-            background: rgba(34, 34, 34, 0.88) !important;
-            color: #dddddd !important;
-        }
-
-        body.theme-light .leaflet-control-attribution {
-            background: rgba(255, 255, 255, 0.92) !important;
-            color: #333333 !important;
-        }
-
-        body.theme-dark .leaflet-control-attribution a {
-            color: #ffffff !important;
-        }
-
-        body.theme-light .leaflet-control-attribution a {
-            color: #111111 !important;
+            max-width: 520px;
         }
 
         #modePanel {
             position: absolute;
             right: 10px;
             top: 10px;
-            z-index: 50;
+            z-index: 90;
             display: flex;
             flex-direction: column;
             gap: 3px;
             padding: 4px;
-            border-radius: 0;
-            box-shadow: none;
+            border-radius: 7px;
         }
 
         body.theme-dark #modePanel {
@@ -211,7 +127,7 @@ class MapWindow(QtWidgets.QMainWindow):
             width: 82px;
             height: 23px;
             padding: 0 6px;
-            border-radius: 0;
+            border-radius: 7px;
             box-shadow: none;
             font-size: 10px;
             font-weight: 600;
@@ -231,28 +147,36 @@ class MapWindow(QtWidgets.QMainWindow):
             border: 1px solid #cfcfcf;
         }
 
-        body.theme-dark #modePanel button.active {
-            background: #707070;
-            color: #ffffff;
-            border: 1px solid #707070;
+        body.theme-dark #modePanel button.active,
+        body.theme-light #modePanel button.active {
+            background: #ADD8E6;
+            color: #111111;
+            border: 1px solid #6CA6C1;
         }
 
-        body.theme-light #modePanel button.active {
-            background: #d9d9d9;
+        body.theme-dark #modePanel button.active:hover,
+        body.theme-light #modePanel button.active:hover {
+            background: #BFEAF7;
             color: #111111;
-            border: 1px solid #aaaaaa;
+            border: 1px solid #5C9BB8;
+        }
+
+        body.theme-dark #modePanel button.active:active,
+        body.theme-light #modePanel button.active:active {
+            background: #9CCFE0;
+            color: #111111;
+            border: 1px solid #4F8DAA;
         }
 
         #satInfoBox {
             position: absolute;
-            left: 14px;
-            top: 76px;
-            z-index: 50;
+            left: 12px;
+            top: 10px;
+            z-index: 80;
             min-width: 132px;
-            max-width: 190px;
-            padding: 5px 7px;
-            border-radius: 0;
-            box-shadow: none;
+            max-width: 210px;
+            padding: 6px 8px;
+            border-radius: 7px;
             line-height: 1.25;
         }
 
@@ -281,8 +205,108 @@ class MapWindow(QtWidgets.QMainWindow):
             word-break: break-word;
         }
 
-        .sat-map-label {
+        #globeHint {
+            position: absolute;
+            left: 10px;
+            bottom: 8px;
+            z-index: 20;
+            padding: 4px 6px;
+            font-size: 10px;
+            pointer-events: none;
+        }
+
+        body.theme-dark #globeHint {
+            background: rgba(35, 35, 35, 0.88);
+            color: #ffffff;
+            border: 1px solid #555555;
+        }
+
+        body.theme-light #globeHint {
+            background: rgba(255, 255, 255, 0.90);
+            color: #111111;
+            border: 1px solid #cfcfcf;
+        }
+
+        .leaflet-container {
+            background: #dfe7ef;
+        }
+
+
+        .leaflet-bar,
+        .leaflet-control-zoom {
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
+            background: transparent !important;
+        }
+
+        .leaflet-control-zoom a {
+            margin: 0 0 3px 0 !important;
+        }
+
+        .leaflet-control-zoom a:last-child {
+            margin-bottom: 0 !important;
+        }
+
+        .leaflet-control-zoom {
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
+            background: transparent !important;
             border-radius: 0 !important;
+        }
+
+        .leaflet-bottom.leaflet-left {
+            left: 8px !important;
+            bottom: 18px !important;
+        }
+
+        .leaflet-bottom.leaflet-left .leaflet-control {
+            margin-left: 0 !important;
+            margin-bottom: 0 !important;
+        }
+
+        .leaflet-control-zoom a {
+            width: 24px !important;
+            height: 24px !important;
+            line-height: 24px !important;
+            font-size: 16px !important;
+            font-weight: bold;
+            border-radius: 5px !important;
+            box-shadow: none !important;
+        }
+
+        body.theme-dark .leaflet-control-zoom a {
+            background: #2f2f2f !important;
+            color: #ffffff !important;
+            border: 1px solid #4d4d4d !important;
+        }
+
+        body.theme-light .leaflet-control-zoom a {
+            background: #ffffff !important;
+            color: #111111 !important;
+            border: 1px solid #c8c8c8 !important;
+        }
+
+        .leaflet-control-attribution {
+            font-size: 10px !important;
+            box-shadow: none !important;
+            border-radius: 5px !important;
+            padding: 2px 4px !important;
+        }
+
+        body.theme-dark .leaflet-control-attribution {
+            background: rgba(34, 34, 34, 0.88) !important;
+            color: #dddddd !important;
+        }
+
+        body.theme-light .leaflet-control-attribution {
+            background: rgba(255, 255, 255, 0.92) !important;
+            color: #333333 !important;
+        }
+
+        .sat-map-label {
+            border-radius: 5px !important;
             padding: 2px 6px !important;
             font-size: 10px !important;
             font-weight: 600 !important;
@@ -301,35 +325,47 @@ class MapWindow(QtWidgets.QMainWindow):
             border: 1px solid #cfcfcf !important;
         }
 
-        .point-label {
-            border-radius: 0 !important;
-            padding: 2px 5px !important;
-            font-size: 10px !important;
-            font-weight: 600 !important;
-            box-shadow: none !important;
-        }
-
-        body.theme-dark .point-label {
-            background: #2d2d2d !important;
-            color: #ffffff !important;
-            border: 1px solid #555555 !important;
-        }
-
-        body.theme-light .point-label {
-            background: #ffffff !important;
-            color: #111111 !important;
-            border: 1px solid #cfcfcf !important;
-        }
-
         .street-tile {
             filter: saturate(0.95) contrast(0.98);
+        }
+
+        @media (max-width: 760px) {
+            #modePanel {
+                right: 6px;
+                top: 6px;
+                gap: 2px;
+                padding: 3px;
+            }
+
+            #modePanel button {
+                width: 76px;
+                height: 21px;
+                font-size: 9px;
+                padding: 0 5px;
+            }
+
+            #satInfoBox {
+                left: 8px;
+                top: 8px;
+                min-width: 118px;
+                max-width: 170px;
+                padding: 4px 6px;
+            }
+
+            .sat-info-title {
+                font-size: 8px;
+            }
+
+            .sat-info-name {
+                font-size: 10px;
+            }
         }
       </style>
     </head>
 
     <body class="theme-dark">
       <div id="map">
-        <div id="mapFallback">Map library/tiles not loaded. Check internet connection.</div>
+        <div id="mapFallback">Map is loading...</div>
       </div>
 
       <div id="globeContainer">
@@ -349,6 +385,15 @@ class MapWindow(QtWidgets.QMainWindow):
       </div>
 
       <script>
+        window.onerror = function(message, source, lineno, colno, error) {
+            var fb = document.getElementById("mapFallback");
+            if (fb) {
+                fb.style.display = "block";
+                fb.innerText = "Map JavaScript error: " + message + " at line " + lineno;
+            }
+            return false;
+        };
+
         var currentSoftwareTheme = "dark";
         var currentBaseMode = "street";
 
@@ -360,7 +405,6 @@ class MapWindow(QtWidgets.QMainWindow):
 
         var currentTrackSegments = null;
         var currentTrackLayers = [];
-        var currentTrackDecorators = [];
         var currentEndpointMarkers = [];
 
         var satelliteMarker = null;
@@ -371,6 +415,9 @@ class MapWindow(QtWidgets.QMainWindow):
         var gsLat = null;
         var gsLon = null;
 
+        var mapUserMoved = false;
+        var firstGroundStationSet = true;
+
         var streetBtn = document.getElementById("streetBtn");
         var satelliteBtn = document.getElementById("satelliteBtn");
         var globeBtn = document.getElementById("globeBtn");
@@ -379,44 +426,96 @@ class MapWindow(QtWidgets.QMainWindow):
         var globeContainer = document.getElementById("globeContainer");
         var mapFallback = document.getElementById("mapFallback");
 
+        var globeCanvas = document.getElementById("globeCanvas");
+        var globeCtx = globeCanvas.getContext("2d");
+
+        var globeRotLon = 0.0;
+        var globeRotLat = -0.20;
+        var globeZoom = 1.0;
+
+        var isDraggingGlobe = false;
+        var lastMouseX = 0;
+        var lastMouseY = 0;
+
+        var globeTrackCache = [];
+        var animationIndex = 0.0;
+        var animationSpeed = 0.020;
+
+        var globeNeedsRender = true;
+        var lastGlobeFrameTime = 0;
+        var globeFrameIntervalMs = 33;
+        var globeAnimationRunning = false;
+
+        var canvasCssW = 0;
+        var canvasCssH = 0;
+
+        function showFallback(text) {
+            mapFallback.style.display = "block";
+            mapFallback.innerText = text;
+        }
+
+        function hideFallback() {
+            mapFallback.style.display = "none";
+        }
+
         function initLeafletMap() {
             if (map !== null) {
                 return true;
             }
 
             if (typeof L === "undefined") {
-                mapFallback.style.display = "block";
+                showFallback("Leaflet did not load. Check internet connection or firewall.");
                 return false;
             }
 
             streetLayer = L.tileLayer(
-                'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+                "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
                 {
                     maxZoom: 19,
-                    className: 'street-tile',
-                    attribution: '&copy; OpenStreetMap'
+                    className: "street-tile",
+                    attribution: "&copy; OpenStreetMap",
+                    updateWhenIdle: true,
+                    updateWhenZooming: false,
+                    keepBuffer: 1,
+                    detectRetina: false
                 }
             );
 
             satelliteLayer = L.tileLayer(
-                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                 {
                     maxZoom: 19,
-                    attribution: 'Tiles &copy; Esri'
+                    attribution: "Tiles &copy; Esri",
+                    updateWhenIdle: true,
+                    updateWhenZooming: false,
+                    keepBuffer: 1,
+                    detectRetina: false
                 }
             );
 
-            map = L.map('map', {
+            map = L.map("map", {
                 center: [20, 0],
                 zoom: 2,
                 layers: [streetLayer],
-                zoomControl: true,
+                zoomControl: false,
                 worldCopyJump: true,
-                preferCanvas: true
+                preferCanvas: true,
+                zoomAnimation: false,
+                fadeAnimation: false,
+                markerZoomAnimation: false,
+                inertia: false,
+                wheelPxPerZoomLevel: 120
             });
 
-            mapFallback.style.display = "none";
+            L.control.zoom({
+                position: "bottomleft"
+            }).addTo(map);
 
+            map.on("dragstart zoomstart", function() {
+                mapUserMoved = true;
+            });
+
+            hideFallback();
             redrawCurrent2DObjects();
 
             return true;
@@ -427,7 +526,6 @@ class MapWindow(QtWidgets.QMainWindow):
                 return {
                     path: "#d00000",
                     pathOutline: "#ffffff",
-                    arrow: "#d00000",
                     endpointFill: "#d00000",
                     endpointBorder: "#ffffff",
                     gsFill: "#1f5fbf",
@@ -439,7 +537,6 @@ class MapWindow(QtWidgets.QMainWindow):
                     earthFill: "#b8d8e8",
                     earthStroke: "#6f94aa",
                     earthGrid: "#7ba3b8",
-                    hiddenGrid: "#d4e2ea",
                     land: "#e8e6dd",
                     text: "#111111"
                 };
@@ -448,7 +545,6 @@ class MapWindow(QtWidgets.QMainWindow):
             return {
                 path: "#ff3030",
                 pathOutline: "#ffffff",
-                arrow: "#ff3030",
                 endpointFill: "#ff3030",
                 endpointBorder: "#ffffff",
                 gsFill: "#66a3ff",
@@ -460,7 +556,6 @@ class MapWindow(QtWidgets.QMainWindow):
                 earthFill: "#173d55",
                 earthStroke: "#7db6d8",
                 earthGrid: "#6da8c8",
-                hiddenGrid: "#22465c",
                 land: "#2c6377",
                 text: "#ffffff"
             };
@@ -468,12 +563,7 @@ class MapWindow(QtWidgets.QMainWindow):
 
         function updateInfoPanel(satName) {
             activeSatelliteName = satName || "Satellite";
-
-            var el = document.getElementById("activeSatelliteName");
-
-            if (el) {
-                el.innerText = activeSatelliteName;
-            }
+            document.getElementById("activeSatelliteName").innerText = activeSatelliteName;
         }
 
         function setButtons() {
@@ -496,27 +586,28 @@ class MapWindow(QtWidgets.QMainWindow):
 
         function clearCurrentTrack() {
             if (map !== null) {
-                currentTrackLayers.forEach(function(layer) {
-                    try { map.removeLayer(layer); } catch(e) {}
-                });
+                for (var i = 0; i < currentTrackLayers.length; i++) {
+                    try {
+                        map.removeLayer(currentTrackLayers[i]);
+                    } catch(e) {}
+                }
 
-                currentTrackDecorators.forEach(function(layer) {
-                    try { map.removeLayer(layer); } catch(e) {}
-                });
-
-                currentEndpointMarkers.forEach(function(layer) {
-                    try { map.removeLayer(layer); } catch(e) {}
-                });
+                for (var j = 0; j < currentEndpointMarkers.length; j++) {
+                    try {
+                        map.removeLayer(currentEndpointMarkers[j]);
+                    } catch(e) {}
+                }
             }
 
             currentTrackLayers = [];
-            currentTrackDecorators = [];
             currentEndpointMarkers = [];
         }
 
         function clearSatelliteMarker() {
             if (map !== null && satelliteMarker) {
-                try { map.removeLayer(satelliteMarker); } catch(e) {}
+                try {
+                    map.removeLayer(satelliteMarker);
+                } catch(e) {}
             }
 
             satelliteMarker = null;
@@ -527,23 +618,18 @@ class MapWindow(QtWidgets.QMainWindow):
         function show2DMap() {
             mapDiv.style.display = "block";
             globeContainer.style.display = "none";
+            stopGlobeAnimation();
 
             initLeafletMap();
-
-            setTimeout(function() {
-                if (map !== null) {
-                    map.invalidateSize();
-                }
-            }, 100);
+            forceResponsiveResize();
         }
 
         function show3DGlobe() {
             mapDiv.style.display = "none";
             globeContainer.style.display = "block";
 
-            resizeGlobeCanvas();
-            markGlobeDirty();
-            renderGlobe(true);
+            forceResponsiveResize();
+            startGlobeAnimation();
         }
 
         function setBaseLayer(mode) {
@@ -594,7 +680,8 @@ class MapWindow(QtWidgets.QMainWindow):
         function setSoftwareTheme(themeName) {
             currentSoftwareTheme = themeName === "light" ? "light" : "dark";
 
-            document.body.classList.remove("theme-dark", "theme-light");
+            document.body.classList.remove("theme-dark");
+            document.body.classList.remove("theme-light");
             document.body.classList.add("theme-" + currentSoftwareTheme);
 
             redrawCurrent2DObjects();
@@ -605,18 +692,19 @@ class MapWindow(QtWidgets.QMainWindow):
         function createSatelliteIcon() {
             var p = getPalette();
 
+            var html = "";
+            html += '<svg width="26" height="26" viewBox="0 0 26 26" xmlns="http://www.w3.org/2000/svg">';
+            html += '<rect x="9" y="9" width="8" height="8" fill="' + p.satBody + '" stroke="' + p.satFill + '" stroke-width="1"/>';
+            html += '<rect x="2" y="10" width="5" height="6" fill="' + p.satFill + '" stroke="' + p.satBody + '" stroke-width="1"/>';
+            html += '<rect x="19" y="10" width="5" height="6" fill="' + p.satFill + '" stroke="' + p.satBody + '" stroke-width="1"/>';
+            html += '<line x1="7" y1="13" x2="9" y2="13" stroke="' + p.satFill + '" stroke-width="1"/>';
+            html += '<line x1="17" y1="13" x2="19" y2="13" stroke="' + p.satFill + '" stroke-width="1"/>';
+            html += '<circle cx="13" cy="13" r="1.5" fill="' + p.satAccent + '"/>';
+            html += '</svg>';
+
             return L.divIcon({
-                className: 'custom-sat-icon',
-                html: `
-                    <svg width="26" height="26" viewBox="0 0 26 26" xmlns="http://www.w3.org/2000/svg">
-                        <rect x="9" y="9" width="8" height="8" fill="${p.satBody}" stroke="${p.satFill}" stroke-width="1"/>
-                        <rect x="2" y="10" width="5" height="6" fill="${p.satFill}" stroke="${p.satBody}" stroke-width="1"/>
-                        <rect x="19" y="10" width="5" height="6" fill="${p.satFill}" stroke="${p.satBody}" stroke-width="1"/>
-                        <line x1="7" y1="13" x2="9" y2="13" stroke="${p.satFill}" stroke-width="1"/>
-                        <line x1="17" y1="13" x2="19" y2="13" stroke="${p.satFill}" stroke-width="1"/>
-                        <circle cx="13" cy="13" r="1.5" fill="${p.satAccent}"/>
-                    </svg>
-                `,
+                className: "custom-sat-icon",
+                html: html,
                 iconSize: [26, 26],
                 iconAnchor: [13, 13]
             });
@@ -625,17 +713,18 @@ class MapWindow(QtWidgets.QMainWindow):
         function createEndpointIcon() {
             var p = getPalette();
 
+            var html = "";
+            html += '<div style="';
+            html += 'width:8px;';
+            html += 'height:8px;';
+            html += 'background:' + p.endpointFill + ';';
+            html += 'border:2px solid ' + p.endpointBorder + ';';
+            html += 'border-radius:50%;';
+            html += '"></div>';
+
             return L.divIcon({
-                className: 'endpoint-icon',
-                html: `
-                    <div style="
-                        width: 8px;
-                        height: 8px;
-                        background: ${p.endpointFill};
-                        border: 2px solid ${p.endpointBorder};
-                        border-radius: 50%;
-                    "></div>
-                `,
+                className: "endpoint-icon",
+                html: html,
                 iconSize: [12, 12],
                 iconAnchor: [6, 6]
             });
@@ -651,75 +740,56 @@ class MapWindow(QtWidgets.QMainWindow):
             var p = getPalette();
             var allPoints = [];
 
-            segments.forEach(function(seg) {
+            for (var i = 0; i < segments.length; i++) {
+                var seg = segments[i];
+
                 if (!seg || seg.length < 2) {
-                    return;
+                    continue;
                 }
 
-                seg.forEach(function(pt) {
-                    allPoints.push(pt);
-                });
+                for (var k = 0; k < seg.length; k++) {
+                    allPoints.push(seg[k]);
+                }
 
                 var outlineLine = L.polyline(seg, {
                     color: p.pathOutline,
                     weight: 4,
-                    opacity: 1.0,
-                    lineCap: 'round',
-                    lineJoin: 'round'
+                    opacity: 0.95,
+                    lineCap: "round",
+                    lineJoin: "round",
+                    interactive: false,
+                    bubblingMouseEvents: false
                 }).addTo(map);
 
                 var mainLine = L.polyline(seg, {
                     color: p.path,
-                    weight: 2.5,
+                    weight: 2.2,
                     opacity: 1.0,
-                    lineCap: 'round',
-                    lineJoin: 'round'
+                    lineCap: "round",
+                    lineJoin: "round",
+                    interactive: false,
+                    bubblingMouseEvents: false
                 }).addTo(map);
 
                 currentTrackLayers.push(outlineLine);
                 currentTrackLayers.push(mainLine);
-
-                if (typeof L.polylineDecorator !== "undefined") {
-                    var decorator = L.polylineDecorator(mainLine, {
-                        patterns: [
-                            {
-                                offset: '10%',
-                                repeat: '18%',
-                                symbol: L.Symbol.arrowHead({
-                                    pixelSize: 6,
-                                    headAngle: 45,
-                                    pathOptions: {
-                                        color: p.arrow,
-                                        fillColor: p.arrow,
-                                        fillOpacity: 1,
-                                        weight: 1
-                                    }
-                                })
-                            }
-                        ]
-                    }).addTo(map);
-
-                    currentTrackDecorators.push(decorator);
-                }
-            });
+            }
 
             if (allPoints.length >= 2) {
                 var start = allPoints[0];
                 var end = allPoints[allPoints.length - 1];
 
-                var startMarker = L.marker(start, { icon: createEndpointIcon() }).addTo(map);
-                startMarker.bindTooltip("START", {
-                    permanent: false,
-                    direction: 'right',
-                    className: 'point-label'
-                });
+                var startMarker = L.marker(start, {
+                    icon: createEndpointIcon(),
+                    interactive: false,
+                    keyboard: false
+                }).addTo(map);
 
-                var endMarker = L.marker(end, { icon: createEndpointIcon() }).addTo(map);
-                endMarker.bindTooltip("END", {
-                    permanent: false,
-                    direction: 'right',
-                    className: 'point-label'
-                });
+                var endMarker = L.marker(end, {
+                    icon: createEndpointIcon(),
+                    interactive: false,
+                    keyboard: false
+                }).addTo(map);
 
                 currentEndpointMarkers.push(startMarker);
                 currentEndpointMarkers.push(endMarker);
@@ -765,13 +835,15 @@ class MapWindow(QtWidgets.QMainWindow):
                 } else {
                     satelliteMarker = L.marker([lat, lon], {
                         icon: icon,
-                        title: satName
+                        title: satName,
+                        interactive: false,
+                        keyboard: false
                     }).addTo(map);
 
                     satelliteMarker.bindTooltip(satName, {
                         permanent: true,
-                        direction: 'top',
-                        className: 'sat-map-label',
+                        direction: "top",
+                        className: "sat-map-label",
                         offset: [0, -12]
                     });
                 }
@@ -789,7 +861,9 @@ class MapWindow(QtWidgets.QMainWindow):
             var p = getPalette();
 
             if (gsMarker) {
-                try { map.removeLayer(gsMarker); } catch(e) {}
+                try {
+                    map.removeLayer(gsMarker);
+                } catch(e) {}
             }
 
             gsMarker = L.circleMarker([gsLat, gsLon], {
@@ -797,7 +871,8 @@ class MapWindow(QtWidgets.QMainWindow):
                 color: p.gsBorder,
                 fillColor: p.gsFill,
                 weight: 2,
-                fillOpacity: 1.0
+                fillOpacity: 1.0,
+                interactive: true
             }).addTo(map);
 
             gsMarker.bindPopup("<b>Ground Station</b>");
@@ -813,7 +888,10 @@ class MapWindow(QtWidgets.QMainWindow):
             renderGlobe(true);
 
             if (map !== null && currentBaseMode !== "3d") {
-                map.setView([lat, lon], 4);
+                if (firstGroundStationSet && !mapUserMoved) {
+                    map.setView([lat, lon], 4, { animate: false });
+                    firstGroundStationSet = false;
+                }
             }
         }
 
@@ -826,36 +904,12 @@ class MapWindow(QtWidgets.QMainWindow):
                 draw2DTrackSegments(currentTrackSegments);
             }
 
-            if (satelliteLat !== null && satelliteLon !== null && satelliteMarker) {
-                satelliteMarker.setIcon(createSatelliteIcon());
+            if (satelliteLat !== null && satelliteLon !== null) {
+                setSatellite(activeSatelliteName, satelliteLat, satelliteLon, true, false);
             }
 
             renderGroundStation2D();
         }
-
-        /* -------------------- CANVAS 3D GLOBE -------------------- */
-
-        var globeCanvas = document.getElementById("globeCanvas");
-        var globeCtx = globeCanvas.getContext("2d");
-
-        var globeRotLon = 0.0;
-        var globeRotLat = -0.20;
-        var globeZoom = 1.0;
-
-        var isDraggingGlobe = false;
-        var lastMouseX = 0;
-        var lastMouseY = 0;
-
-        var globeTrackCache = [];
-        var animationIndex = 0.0;
-        var animationSpeed = 0.020;
-
-        var globeNeedsRender = true;
-        var lastGlobeFrameTime = 0;
-        var globeFrameIntervalMs = 33;
-
-        var canvasCssW = 0;
-        var canvasCssH = 0;
 
         function resizeGlobeCanvas() {
             var rect = globeContainer.getBoundingClientRect();
@@ -878,7 +932,6 @@ class MapWindow(QtWidgets.QMainWindow):
             globeCanvas.style.height = cssH + "px";
 
             globeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
             globeNeedsRender = true;
         }
 
@@ -939,10 +992,7 @@ class MapWindow(QtWidgets.QMainWindow):
             return {
                 x: cx + rv.x * radius,
                 y: cy - rv.y * radius,
-                z: rv.z,
-                radius: radius,
-                cx: cx,
-                cy: cy
+                z: rv.z
             };
         }
 
@@ -985,7 +1035,7 @@ class MapWindow(QtWidgets.QMainWindow):
             for (var lat = -60; lat <= 60; lat += 30) {
                 var pts = [];
 
-                for (var lon = -180; lon <= 180; lon += 4) {
+                for (var lon = -180; lon <= 180; lon += 6) {
                     pts.push([lat, lon, 0.002]);
                 }
 
@@ -995,20 +1045,12 @@ class MapWindow(QtWidgets.QMainWindow):
             for (var lon2 = -180; lon2 < 180; lon2 += 30) {
                 var pts2 = [];
 
-                for (var lat2 = -90; lat2 <= 90; lat2 += 4) {
+                for (var lat2 = -90; lat2 <= 90; lat2 += 6) {
                     pts2.push([lat2, lon2, 0.002]);
                 }
 
                 drawProjectedLine(pts2, p.earthGrid, 1, 0.55, false);
             }
-
-            var equator = [];
-
-            for (var lon3 = -180; lon3 <= 180; lon3 += 3) {
-                equator.push([0, lon3, 0.003]);
-            }
-
-            drawProjectedLine(equator, p.earthGrid, 1.4, 0.85, false);
         }
 
         function drawSimpleLandMasses() {
@@ -1034,15 +1076,17 @@ class MapWindow(QtWidgets.QMainWindow):
                 return;
             }
 
-            currentTrackSegments.forEach(function(seg) {
+            for (var i = 0; i < currentTrackSegments.length; i++) {
+                var seg = currentTrackSegments[i];
+
                 if (!seg || seg.length < 2) {
-                    return;
+                    continue;
                 }
 
-                seg.forEach(function(pt) {
-                    globeTrackCache.push([pt[0], pt[1], 0.080]);
-                });
-            });
+                for (var j = 0; j < seg.length; j++) {
+                    globeTrackCache.push([seg[j][0], seg[j][1], 0.080]);
+                }
+            }
 
             animationIndex = 0.0;
             markGlobeDirty();
@@ -1055,13 +1099,8 @@ class MapWindow(QtWidgets.QMainWindow):
 
             var p = getPalette();
 
-            // Faint back-side orbit. This prevents the red path from looking broken or too far apart.
             drawProjectedLine(globeTrackCache, p.path, 1.2, 0.22, true);
-
-            // Clear front-side orbit outline.
             drawProjectedLine(globeTrackCache, p.pathOutline, 4, 0.90, false);
-
-            // Clear front-side red orbit.
             drawProjectedLine(globeTrackCache, p.path, 2, 1.00, false);
         }
 
@@ -1194,11 +1233,24 @@ class MapWindow(QtWidgets.QMainWindow):
             globeCtx.restore();
 
             globeCtx.save();
-            globeCtx.font = "bold 12px Segoe UI";
             globeCtx.fillStyle = p.text;
-            globeCtx.fillText("3D SATELLITE ORBIT MODEL", 14, 22);
+            globeCtx.textAlign = "right";
+            globeCtx.textBaseline = "bottom";
+
+            globeCtx.font = "bold 12px Segoe UI";
+            globeCtx.fillText(
+                "3D SATELLITE ORBIT MODEL",
+                globeCanvas.width - 14,
+                globeCanvas.height - 30
+            );
+
             globeCtx.font = "10px Segoe UI";
-            globeCtx.fillText(activeSatelliteName, 14, 38);
+            globeCtx.fillText(
+                activeSatelliteName,
+                globeCanvas.width - 14,
+                globeCanvas.height - 14
+            );
+
             globeCtx.restore();
         }
 
@@ -1244,34 +1296,105 @@ class MapWindow(QtWidgets.QMainWindow):
             markGlobeDirty();
         });
 
-        window.addEventListener("resize", function() {
-            if (map !== null) {
-                map.invalidateSize();
+        var responsiveResizeTimer = null;
+
+        function responsiveResizeNow() {
+            try {
+                if (map !== null) {
+                    map.invalidateSize(false);
+                }
+            } catch(e) {}
+
+            try {
+                resizeGlobeCanvas();
+                markGlobeDirty();
+                renderGlobe(true);
+            } catch(e) {}
+        }
+
+        function forceResponsiveResize() {
+            responsiveResizeNow();
+
+            if (responsiveResizeTimer !== null) {
+                clearTimeout(responsiveResizeTimer);
             }
 
-            resizeGlobeCanvas();
-            markGlobeDirty();
-            renderGlobe(true);
-        });
+            responsiveResizeTimer = setTimeout(function() {
+                responsiveResizeNow();
+            }, 90);
+
+            setTimeout(function() {
+                responsiveResizeNow();
+            }, 260);
+
+            setTimeout(function() {
+                responsiveResizeNow();
+            }, 650);
+        }
+
+        window.addEventListener("resize", forceResponsiveResize);
+        window.addEventListener("orientationchange", forceResponsiveResize);
+        document.addEventListener("visibilitychange", forceResponsiveResize);
+
+        if (window.ResizeObserver) {
+            try {
+                var responsiveObserver = new ResizeObserver(function() {
+                    forceResponsiveResize();
+                });
+
+                responsiveObserver.observe(document.body);
+                responsiveObserver.observe(mapDiv);
+                responsiveObserver.observe(globeContainer);
+            } catch(e) {}
+        }
 
         function globeAnimationLoop(timestamp) {
-            if (currentBaseMode === "3d") {
-                if (!lastGlobeFrameTime || timestamp - lastGlobeFrameTime >= globeFrameIntervalMs) {
-                    lastGlobeFrameTime = timestamp;
-                    globeNeedsRender = true;
-                    renderGlobe(false);
-                }
+            if (!globeAnimationRunning) {
+                return;
+            }
+
+            if (currentBaseMode !== "3d") {
+                globeAnimationRunning = false;
+                return;
+            }
+
+            if (!timestamp) {
+                timestamp = performance.now();
+            }
+
+            if (!lastGlobeFrameTime || timestamp - lastGlobeFrameTime >= globeFrameIntervalMs) {
+                lastGlobeFrameTime = timestamp;
+                globeNeedsRender = true;
+                renderGlobe(false);
             }
 
             requestAnimationFrame(globeAnimationLoop);
         }
 
+        function startGlobeAnimation() {
+            if (globeAnimationRunning) {
+                return;
+            }
+
+            globeAnimationRunning = true;
+            lastGlobeFrameTime = 0;
+            requestAnimationFrame(globeAnimationLoop);
+        }
+
+        function stopGlobeAnimation() {
+            globeAnimationRunning = false;
+        }
+
+        setButtons();
         initLeafletMap();
         setBaseLayer("street");
         setSoftwareTheme("dark");
         resizeGlobeCanvas();
         rebuildGlobeTrackCache();
-        globeAnimationLoop();
+        stopGlobeAnimation();
+        forceResponsiveResize();
+        setTimeout(forceResponsiveResize, 500);
+        setTimeout(forceResponsiveResize, 1200);
       </script>
     </body>
     </html>
@@ -1291,8 +1414,47 @@ class MapWindow(QtWidgets.QMainWindow):
         self._current_satellite_name = "Satellite"
         self._theme = "dark"
 
+        self._resize_refresh_timer = QtCore.QTimer(self)
+        self._resize_refresh_timer.setSingleShot(True)
+        self._resize_refresh_timer.setInterval(120)
+        self._resize_refresh_timer.timeout.connect(self._force_responsive_resize)
+
+        self.view.installEventFilter(self)
         self.view.page().loadFinished.connect(self._on_load_finished)
         self.view.setHtml(self.HTML_TEMPLATE)
+
+    def eventFilter(self, obj, event):
+        if obj is self.view and event.type() in (
+            QtCore.QEvent.Type.Resize,
+            QtCore.QEvent.Type.Show,
+            QtCore.QEvent.Type.Move,
+            QtCore.QEvent.Type.LayoutRequest,
+            QtCore.QEvent.Type.PolishRequest,
+        ):
+            self._schedule_responsive_resize()
+
+        return super().eventFilter(obj, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._schedule_responsive_resize()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_responsive_resize(250)
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._schedule_responsive_resize(250)
+
+    def _schedule_responsive_resize(self, delay_ms: int = 120):
+        try:
+            self._resize_refresh_timer.start(max(30, int(delay_ms)))
+        except Exception:
+            pass
+
+    def _force_responsive_resize(self):
+        self._run_js("forceResponsiveResize();")
 
     def _run_js(self, js: str):
         if self._page_ready:
@@ -1312,10 +1474,13 @@ class MapWindow(QtWidgets.QMainWindow):
             js = self._pending_js.pop(0)
             self.view.page().runJavaScript(js)
 
+        self._schedule_responsive_resize(200)
+
     def set_theme(self, theme_name: str):
         theme_name = "light" if str(theme_name).lower() == "light" else "dark"
         self._theme = theme_name
         self._run_js(f"setSoftwareTheme({json.dumps(theme_name)});")
+        self._schedule_responsive_resize(120)
 
     def refresh_theme_from_app(self):
         app = QtWidgets.QApplication.instance()
@@ -1335,6 +1500,34 @@ class MapWindow(QtWidgets.QMainWindow):
         safe_name = json.dumps(self._current_satellite_name)
         self._run_js(f"setActiveSatelliteName({safe_name});")
 
+    def _reduce_points(self, points, max_points: int = 360):
+        try:
+            points = list(points or [])
+        except Exception:
+            return []
+
+        cleaned = []
+
+        for p in points:
+            try:
+                lat = float(p[0])
+                lon = float(p[1])
+                cleaned.append((lat, lon))
+            except Exception:
+                pass
+
+        if len(cleaned) <= max_points:
+            return cleaned
+
+        reduced = []
+        total = len(cleaned)
+
+        for i in range(max_points):
+            idx = int(round(i * (total - 1) / max(1, max_points - 1)))
+            reduced.append(cleaned[idx])
+
+        return reduced
+
     def set_track(self, points_or_name, points_list=None):
         if isinstance(points_or_name, str):
             sat_name = points_or_name.strip() or "Satellite"
@@ -1342,6 +1535,8 @@ class MapWindow(QtWidgets.QMainWindow):
         else:
             sat_name = self._current_satellite_name
             points = points_or_name
+
+        points = self._reduce_points(points, max_points=360)
 
         if not points:
             return
@@ -1357,12 +1552,13 @@ class MapWindow(QtWidgets.QMainWindow):
             raw = lon2 - lon1
 
             if raw > 180 or raw < -180:
-                segs.append(cur)
+                if len(cur) >= 2:
+                    segs.append(cur)
                 cur = [b]
             else:
                 cur.append(b)
 
-        if cur:
+        if len(cur) >= 2:
             segs.append(cur)
 
         js_segments = []
@@ -1379,9 +1575,11 @@ class MapWindow(QtWidgets.QMainWindow):
         safe_segments = json.dumps(js_segments)
 
         self._run_js(f"setTrack({safe_name}, {safe_segments});")
+        self._schedule_responsive_resize(120)
 
     def set_ground_station(self, lat: float, lon: float):
         self._run_js(f"setGroundStation({float(lat)}, {float(lon)});")
+        self._schedule_responsive_resize(120)
 
     def set_satellite(self, arg1, arg2, arg3=None, rx_active=True, tx_active=False):
         if isinstance(arg1, str):
@@ -1405,3 +1603,4 @@ class MapWindow(QtWidgets.QMainWindow):
         self._run_js(
             f"setSatellite({safe_name}, {float(lat)}, {float(lon)}, {js_rx}, {js_tx});"
         )
+        self._schedule_responsive_resize(120)

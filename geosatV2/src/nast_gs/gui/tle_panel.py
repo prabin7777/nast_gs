@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from PyQt6 import QtWidgets, QtCore, QtGui
 from typing import Optional, Dict, List
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 import urllib.request
 import urllib.parse
 import json
 
-from nast_gs.gui.pass_panel import PassPanel
+from nast_gs.prop.propagator import current_state
 
 
 def _is_light_theme() -> bool:
@@ -23,6 +23,7 @@ def _is_light_theme() -> bool:
 def _tle_cache_path() -> Path:
     folder = Path.home() / ".nast_gs"
     folder.mkdir(parents=True, exist_ok=True)
+
     return folder / "tle_cache.json"
 
 
@@ -40,11 +41,19 @@ def _extract_norad_from_line1(line1: str) -> str:
 
 def _clean_name(name: str) -> str:
     name = str(name or "").strip()
-    return name if name else "Satellite"
+
+    if name:
+        return name
+
+    return "Satellite"
 
 
 def _make_tle_text(name: str, line1: str, line2: str) -> str:
     return f"{_clean_name(name)}\n{line1.strip()}\n{line2.strip()}"
+
+
+def _format_pass_time(dt: datetime) -> str:
+    return dt.strftime("%H:%M:%S")
 
 
 def parse_tle_blocks(text: str) -> List[Dict[str, str]]:
@@ -136,13 +145,37 @@ class InfoIconLabel(QtWidgets.QLabel):
         return False
 
     def _reposition(self):
-        margin = 4
+        margin = 7
         x = max(0, self.parent_box.width() - self.width() - margin)
-        y = max(0, self.parent_box.height() - self.height() - margin)
+
+        placement = str(self.parent_box.property("info_icon_placement") or "bottom_right")
+
+        if placement == "tle_status_row":
+            # Align with the Loaded Sat / Previewing status line.
+            y = max(0, self.parent_box.height() - self.height() - 22)
+        elif placement == "propagate_row":
+            # Align with the Propagate button line.
+            y = max(0, self.parent_box.height() - self.height() - 44)
+        else:
+            y = max(0, self.parent_box.height() - self.height() - margin)
 
         self.move(x, y)
         self.raise_()
 
+
+
+def make_inline_info_icon(info_text: str):
+    icon = QtWidgets.QLabel("i")
+    icon.setObjectName("InlineInfoIconLabel")
+    icon.setFixedSize(14, 14)
+    icon.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    icon.setCursor(QtCore.Qt.CursorShape.WhatsThisCursor)
+    icon.setToolTip(str(info_text or "").strip())
+    icon.setSizePolicy(
+        QtWidgets.QSizePolicy.Policy.Fixed,
+        QtWidgets.QSizePolicy.Policy.Fixed,
+    )
+    return icon
 
 def add_info_icon(box: QtWidgets.QGroupBox, info_text: str):
     if box.property("_info_icon_added"):
@@ -154,12 +187,103 @@ def add_info_icon(box: QtWidgets.QGroupBox, info_text: str):
 
     return icon
 
+TLE_ACTIVE_BUTTON_QSS = """
+QPushButton {
+    background-color: #ADD8E6;
+    color: #111111;
+    border: 1px solid #6CA6C1;
+    border-radius: 6px;
+    font-weight: normal;
+}
+
+QPushButton:hover {
+    background-color: #BFEAF7;
+    border: 1px solid #5C9BB8;
+}
+
+QPushButton:pressed {
+    background-color: #9CCFE0;
+    border: 1px solid #4F8DAA;
+}
+"""
+
+
+TLE_SOFT_ROUNDED_QSS = """
+
+QLabel#InlineInfoIconLabel {
+    background-color: transparent;
+    color: #DDDDDD;
+    border: 1px solid #777777;
+    border-radius: 7px;
+    font-size: 8pt;
+    font-weight: bold;
+}
+
+QLabel#InlineInfoIconLabel:hover {
+    background-color: #ADD8E6;
+    color: #111111;
+    border: 1px solid #6CA6C1;
+}
+
+
+QLabel#PassPreviewStatusLabel {
+    border: 1px solid #4A4A4A;
+    border-radius: 5px;
+    padding-left: 6px;
+    padding-right: 6px;
+    background-color: transparent;
+    min-height: 18px;
+    max-height: 20px;
+}
+
+QGroupBox {
+    border-radius: 7px;
+}
+
+QPushButton {
+    border-radius: 6px;
+    font-weight: normal;
+}
+
+QLineEdit,
+QTextEdit,
+QPlainTextEdit,
+QComboBox,
+QSpinBox,
+QDoubleSpinBox,
+QTableWidget,
+QTableView {
+    border-radius: 5px;
+}
+"""
+
+
+def set_button_active_working(button: Optional[QtWidgets.QPushButton], active: bool):
+    if button is None:
+        return
+
+    try:
+        button.setProperty("activeWorking", "true" if active else "false")
+
+        if active:
+            button.setStyleSheet(TLE_ACTIVE_BUTTON_QSS)
+        else:
+            button.setStyleSheet("")
+
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
+
+    except Exception:
+        pass
+
 
 class TLEFetchWorker(QtCore.QObject):
     finished = QtCore.pyqtSignal(bool, str, dict)
 
     def __init__(self, norad_id: str):
         super().__init__()
+
         self.norad_id = str(norad_id).strip()
 
     def run(self):
@@ -205,6 +329,7 @@ class TLEFetchWorker(QtCore.QObject):
 class SimpleTickCheckBox(QtWidgets.QCheckBox):
     def __init__(self, text: str = "", parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(text, parent)
+
         self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(16)
         self.setMaximumHeight(18)
@@ -253,6 +378,7 @@ class SimpleTickCheckBox(QtWidgets.QCheckBox):
             painter.drawPath(path)
 
         painter.setPen(text_color)
+
         text_x = box_x + box_size + 5
         fm = painter.fontMetrics()
         text_y = int((self.height() + fm.ascent() - fm.descent()) / 2)
@@ -261,84 +387,280 @@ class SimpleTickCheckBox(QtWidgets.QCheckBox):
 
 
 class ResizablePlainTextEdit(QtWidgets.QPlainTextEdit):
+    """
+    Fixed TLE preview editor.
+
+    This editor is intentionally not draggable. The height is locked and is
+    re-applied after theme/style changes so light mode cannot collapse it.
+    """
+
+    FIXED_TLE_PREVIEW_HEIGHT = 92
+
     def __init__(
         self,
         parent: Optional[QtWidgets.QWidget] = None,
-        default_height: int = 54,
-        minimum_height: int = 42,
-        maximum_height: int = 180,
+        default_height: int = 92,
+        minimum_height: int = 92,
+        maximum_height: int = 92,
     ):
         super().__init__(parent)
 
-        self._dragging_resize = False
-        self._resize_start_y = 0
-        self._resize_start_height = default_height
-        self._resize_zone = 7
-        self._minimum_resize_height = minimum_height
-        self._maximum_resize_height = maximum_height
+        self._fixed_tle_height = int(default_height or self.FIXED_TLE_PREVIEW_HEIGHT)
 
-        self.setMinimumHeight(minimum_height)
-        self.setMaximumHeight(maximum_height)
-        self.setFixedHeight(default_height)
-        self.setMouseTracking(True)
-        self.viewport().setMouseTracking(True)
-        self.viewport().installEventFilter(self)
+        self.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
+        self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setTabStopDistance(24)
+        self.setToolTip("TLE preview: satellite name, line 1 and line 2.")
 
-        self.setToolTip("Drag bottom edge to resize.")
+        font = QtGui.QFont("Consolas")
+        font.setPointSize(7)
+        font.setBold(False)
+        self.setFont(font)
 
-    def _event_y(self, event) -> int:
+        self.force_default_height()
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        hint.setHeight(self._fixed_tle_height)
+        return hint
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        hint.setHeight(self._fixed_tle_height)
+        return hint
+
+    def force_default_height(self):
+        self.setMinimumHeight(self._fixed_tle_height)
+        self.setMaximumHeight(self._fixed_tle_height)
+        self.setFixedHeight(self._fixed_tle_height)
+        self.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+        self.updateGeometry()
+        self.viewport().update()
+
+    def event(self, event):
+        result = super().event(event)
+
+        if event.type() in (
+            QtCore.QEvent.Type.StyleChange,
+            QtCore.QEvent.Type.PaletteChange,
+            QtCore.QEvent.Type.FontChange,
+            QtCore.QEvent.Type.ApplicationFontChange,
+            QtCore.QEvent.Type.LayoutRequest,
+        ):
+            QtCore.QTimer.singleShot(0, self.force_default_height)
+            QtCore.QTimer.singleShot(80, self.force_default_height)
+
+        return result
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QtCore.QTimer.singleShot(0, self.force_default_height)
+        QtCore.QTimer.singleShot(120, self.force_default_height)
+
+
+class PassPreviewPanel(QtWidgets.QWidget):
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
+        super().__init__(parent)
+
+        self._tle: Optional[List[str]] = None
+        self._gs_lat = 0.0
+        self._gs_lon = 0.0
+        self._gs_alt = 0.0
+
+        self._build_ui()
+
+    def _build_ui(self):
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 10, 8)
+        layout.setSpacing(5)
+
+        self.status_label = QtWidgets.QLabel("No pass preview")
+        self.status_label.setObjectName("PassPreviewStatusLabel")
+        self.status_label.setMinimumHeight(20)
+        self.status_label.setMaximumHeight(22)
+        self.status_label.setAlignment(
+            QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter
+        )
+
+        top_row = QtWidgets.QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(6)
+
+        label = QtWidgets.QLabel("Pass:")
+        label.setFixedWidth(44)
+
+        self.hours_spin = QtWidgets.QSpinBox()
+        self.hours_spin.setRange(1, 168)
+        self.hours_spin.setValue(40)
+        self.hours_spin.setSuffix(" h")
+        self.hours_spin.setFixedHeight(22)
+        self.hours_spin.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+
+        self.compute_btn = QtWidgets.QPushButton("Compute")
+        self.compute_btn.setFixedHeight(24)
+        self.compute_btn.setFixedWidth(82)
+        self.compute_btn.clicked.connect(self.compute_preview)
+
+        top_row.addWidget(label, 0)
+        top_row.addWidget(self.hours_spin, 1)
+        top_row.addWidget(self.compute_btn, 0)
+
+        self.table = QtWidgets.QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["AOS", "LOS", "TCA", "EL", "Dur"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
+        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.verticalHeader().setDefaultSectionSize(22)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.table.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+        for col in range(5):
+            self.table.horizontalHeader().setSectionResizeMode(
+                col,
+                QtWidgets.QHeaderView.ResizeMode.Stretch,
+            )
+
+        self.table.setMinimumHeight(128)
+        self.table.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+
+        # Status is intentionally placed above controls/table.
+        # It is not at the bottom anymore, so it cannot overlap the lower border/scrollbar.
+        layout.addWidget(self.status_label, 0)
+        layout.addLayout(top_row, 0)
+        layout.addWidget(self.table, 1)
+
+
+    def set_context(
+        self,
+        tle: List[str],
+        start: datetime,
+        gs_lat: float,
+        gs_lon: float,
+        gs_alt: float = 0.0,
+    ):
+        self._tle = tle
+        self._gs_lat = float(gs_lat)
+        self._gs_lon = float(gs_lon)
+        self._gs_alt = float(gs_alt)
+
+        self.compute_preview()
+
+    def _find_passes(self, hours: int, step_s: int = 120, max_passes: int = 10):
+        if not self._tle:
+            return []
+
+        now = datetime.utcnow()
+        end_time = now + timedelta(hours=hours)
+
+        passes = []
+        inside_pass = False
+
+        pass_start = None
+        pass_end = None
+        max_el = -999.0
+        tca_time = None
+
+        t = now
+
+        while t <= end_time:
+            try:
+                st = current_state(self._tle, t, self._gs_lat, self._gs_lon)
+                el = float(st.get("eldeg", -999.0))
+            except Exception:
+                el = -999.0
+
+            if el > 0.0 and not inside_pass:
+                inside_pass = True
+                pass_start = t
+                pass_end = t
+                max_el = el
+                tca_time = t
+
+            elif el > 0.0 and inside_pass:
+                pass_end = t
+
+                if el > max_el:
+                    max_el = el
+                    tca_time = t
+
+            elif el <= 0.0 and inside_pass:
+                inside_pass = False
+
+                if pass_start is not None and pass_end is not None and tca_time is not None:
+                    duration_s = int((pass_end - pass_start).total_seconds())
+
+                    if duration_s > 0:
+                        passes.append(
+                            {
+                                "aos": pass_start,
+                                "los": pass_end,
+                                "tca": tca_time,
+                                "max_el": max_el,
+                                "duration_s": duration_s,
+                            }
+                        )
+
+                        if len(passes) >= max_passes:
+                            break
+
+                pass_start = None
+                pass_end = None
+                max_el = -999.0
+                tca_time = None
+
+            t += timedelta(seconds=step_s)
+
+        return passes
+
+    def compute_preview(self):
+        self.table.setRowCount(0)
+
+        if not self._tle:
+            self.status_label.setText("No pass preview")
+            return
+
         try:
-            return int(event.position().y())
-        except Exception:
-            return int(event.y())
+            hours = int(self.hours_spin.value())
+            passes = self._find_passes(hours=hours, step_s=120, max_passes=10)
 
-    def _event_global_y(self, event) -> int:
-        try:
-            return int(event.globalPosition().y())
-        except Exception:
-            return int(event.globalY())
+            if not passes:
+                self.status_label.setText(f"No visible pass found in next {hours} h")
+                return
 
-    def _is_resize_area(self, event) -> bool:
-        y = self._event_y(event)
-        return y >= self.viewport().height() - self._resize_zone
+            self.table.setRowCount(len(passes))
 
-    def eventFilter(self, watched, event):
-        if watched is self.viewport():
-            if event.type() == QtCore.QEvent.Type.MouseButtonPress:
-                if (
-                    event.button() == QtCore.Qt.MouseButton.LeftButton
-                    and self._is_resize_area(event)
-                ):
-                    self._dragging_resize = True
-                    self._resize_start_y = self._event_global_y(event)
-                    self._resize_start_height = self.height()
-                    self.viewport().setCursor(QtCore.Qt.CursorShape.SizeVerCursor)
-                    event.accept()
-                    return True
+            for row, pass_item in enumerate(passes):
+                duration_min = pass_item["duration_s"] / 60.0
 
-            elif event.type() == QtCore.QEvent.Type.MouseMove:
-                if self._dragging_resize:
-                    delta = self._event_global_y(event) - self._resize_start_y
-                    new_height = self._resize_start_height + delta
-                    new_height = max(self._minimum_resize_height, new_height)
-                    new_height = min(self._maximum_resize_height, new_height)
-                    self.setFixedHeight(new_height)
-                    event.accept()
-                    return True
+                values = [
+                    _format_pass_time(pass_item["aos"]),
+                    _format_pass_time(pass_item["los"]),
+                    _format_pass_time(pass_item["tca"]),
+                    f"{pass_item['max_el']:.1f}°",
+                    f"{duration_min:.1f} m",
+                ]
 
-                if self._is_resize_area(event):
-                    self.viewport().setCursor(QtCore.Qt.CursorShape.SizeVerCursor)
-                else:
-                    self.viewport().setCursor(QtCore.Qt.CursorShape.IBeamCursor)
+                for col, value in enumerate(values):
+                    item = QtWidgets.QTableWidgetItem(str(value))
+                    item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+                    self.table.setItem(row, col, item)
 
-            elif event.type() == QtCore.QEvent.Type.MouseButtonRelease:
-                if self._dragging_resize:
-                    self._dragging_resize = False
-                    self.viewport().setCursor(QtCore.Qt.CursorShape.IBeamCursor)
-                    event.accept()
-                    return True
+            self.status_label.setText(f"Showing {len(passes)} pass preview(s)")
 
-        return super().eventFilter(watched, event)
+        except Exception as e:
+            self.status_label.setText(f"Pass preview failed: {e}")
 
 
 class TLEPanel(QtWidgets.QWidget):
@@ -357,6 +679,13 @@ class TLEPanel(QtWidgets.QWidget):
         self._satellites: Dict[str, Dict[str, str]] = {}
         self._fetch_thread = None
         self._fetch_worker = None
+        self._active_fetch_source_button = None
+
+        self.setMinimumWidth(360)
+        self.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
 
         self._build_ui()
         self._load_cache()
@@ -370,6 +699,7 @@ class TLEPanel(QtWidgets.QWidget):
         label.setAlignment(
             QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter
         )
+
         return label
 
     def _compact_field(self, widget):
@@ -379,21 +709,29 @@ class TLEPanel(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Fixed,
         )
+
         return widget
 
     def _build_ui(self):
         root_layout = QtWidgets.QVBoxLayout(self)
-        root_layout.setContentsMargins(3, 3, 3, 3)
-        root_layout.setSpacing(3)
+        root_layout.setContentsMargins(6, 6, 12, 10)
+        root_layout.setSpacing(6)
 
         tle_box = QtWidgets.QGroupBox("TLE Data")
+        self.tle_box = tle_box
         tle_box.setProperty(
             "info_text",
             "Load/select satellite TLE and preview it on the map."
         )
+        # Fixed TLE section height: large enough for 3-line TLE preview by default.
+        tle_box.setFixedHeight(326)
+        tle_box.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
 
         tle_layout = QtWidgets.QVBoxLayout(tle_box)
-        tle_layout.setContentsMargins(6, 8, 6, 16)
+        tle_layout.setContentsMargins(8, 10, 8, 12)
         tle_layout.setSpacing(3)
 
         sat_row = QtWidgets.QGridLayout()
@@ -410,6 +748,7 @@ class TLEPanel(QtWidgets.QWidget):
 
         sat_row.addWidget(self._label("Satellite:"), 0, 0)
         sat_row.addWidget(self.satellite_combo, 0, 1)
+
         tle_layout.addLayout(sat_row)
 
         self.selected_sat_label = QtWidgets.QLabel("Selected: --")
@@ -427,15 +766,16 @@ class TLEPanel(QtWidgets.QWidget):
         btn_row.setSpacing(4)
 
         self.load_button = QtWidgets.QPushButton("Load TLE")
-        self.load_button.setFixedHeight(20)
+        self.load_button.setFixedHeight(22)
         self.load_button.clicked.connect(self._on_load_file)
 
         self.update_selected_btn = QtWidgets.QPushButton("Update")
-        self.update_selected_btn.setFixedHeight(20)
+        self.update_selected_btn.setFixedHeight(22)
         self.update_selected_btn.clicked.connect(self._on_update_selected)
 
         btn_row.addWidget(self.load_button)
         btn_row.addWidget(self.update_selected_btn)
+
         tle_layout.addLayout(btn_row)
 
         norad_row = QtWidgets.QGridLayout()
@@ -450,17 +790,18 @@ class TLEPanel(QtWidgets.QWidget):
         self._compact_field(self.norad_id)
 
         self.fetch_norad_btn = QtWidgets.QPushButton("Fetch")
-        self.fetch_norad_btn.setFixedHeight(20)
-        self.fetch_norad_btn.setFixedWidth(50)
+        self.fetch_norad_btn.setFixedHeight(22)
+        self.fetch_norad_btn.setFixedWidth(60)
         self.fetch_norad_btn.clicked.connect(self._on_fetch_norad)
 
         norad_row.addWidget(self._label("NORAD:"), 0, 0)
         norad_row.addWidget(self.norad_id, 0, 1)
         norad_row.addWidget(self.fetch_norad_btn, 0, 2)
+
         tle_layout.addLayout(norad_row)
 
         self.auto_preview_chk = SimpleTickCheckBox("Auto-preview selected satellite on map")
-        self.auto_preview_chk.setChecked(True)
+        self.auto_preview_chk.setChecked(False)
         tle_layout.addWidget(self.auto_preview_chk)
 
         tle_caption = QtWidgets.QLabel("TLE:")
@@ -468,9 +809,9 @@ class TLEPanel(QtWidgets.QWidget):
         tle_layout.addWidget(tle_caption)
 
         self.tle_text = ResizablePlainTextEdit(
-            default_height=54,
-            minimum_height=42,
-            maximum_height=180,
+            default_height=92,
+            minimum_height=92,
+            maximum_height=92,
         )
         self.tle_text.setPlaceholderText("Satellite name\nLine 1\nLine 2")
         tle_layout.addWidget(self.tle_text)
@@ -478,12 +819,14 @@ class TLEPanel(QtWidgets.QWidget):
         status_row = QtWidgets.QHBoxLayout()
         status_row.setSpacing(4)
 
-        self.loaded_count_label = QtWidgets.QLabel("Loaded: 0")
-        self.loaded_count_label.setMaximumHeight(16)
+        self.loaded_count_label = QtWidgets.QLabel("Loaded Sat: 0")
+        self.loaded_count_label.setMinimumHeight(16)
+        self.loaded_count_label.setMaximumHeight(18)
 
         self.tle_status_label = QtWidgets.QLabel("Ready")
         self.tle_status_label.setWordWrap(False)
-        self.tle_status_label.setMaximumHeight(16)
+        self.tle_status_label.setMinimumHeight(16)
+        self.tle_status_label.setMaximumHeight(18)
         self.tle_status_label.setToolTip("TLE operation status")
 
         status_row.addWidget(self.loaded_count_label, 0)
@@ -491,7 +834,7 @@ class TLEPanel(QtWidgets.QWidget):
 
         tle_layout.addLayout(status_row)
 
-        root_layout.addWidget(tle_box)
+        root_layout.addWidget(tle_box, 0)
         add_info_icon(tle_box, tle_box.property("info_text"))
 
         prop_box = QtWidgets.QGroupBox("Propagation Parameters")
@@ -499,13 +842,20 @@ class TLEPanel(QtWidgets.QWidget):
             "info_text",
             "Set downlink frequency, ground station, duration and step size."
         )
+        # Keep propagation compact so the pass table and bottom button remain visible.
+        prop_box.setFixedHeight(214)
+        prop_box.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
 
         prop_grid = QtWidgets.QGridLayout(prop_box)
-        prop_grid.setContentsMargins(6, 8, 6, 16)
-        prop_grid.setHorizontalSpacing(4)
-        prop_grid.setVerticalSpacing(3)
+        prop_grid.setContentsMargins(8, 14, 10, 24)
+        prop_grid.setHorizontalSpacing(6)
+        prop_grid.setVerticalSpacing(4)
         prop_grid.setColumnStretch(0, 0)
         prop_grid.setColumnStretch(1, 1)
+        prop_grid.setColumnStretch(2, 0)
 
         self.downlink_freq = QtWidgets.QDoubleSpinBox()
         self.downlink_freq.setRange(100e3, 6e9)
@@ -549,26 +899,96 @@ class TLEPanel(QtWidgets.QWidget):
         for row, (label_text, widget) in enumerate(fields):
             self._compact_field(widget)
             prop_grid.addWidget(self._label(label_text), row, 0)
-            prop_grid.addWidget(widget, row, 1)
+            prop_grid.addWidget(widget, row, 1, 1, 2)
 
         self.propagate_btn = QtWidgets.QPushButton("Propagate")
-        self.propagate_btn.setFixedHeight(20)
+        self.propagate_btn.setFixedHeight(26)
+        self.propagate_btn.setFixedWidth(320)
         self.propagate_btn.clicked.connect(self._on_propagate)
-        prop_grid.addWidget(self.propagate_btn, len(fields), 0, 1, 2)
 
-        root_layout.addWidget(prop_box)
-        add_info_icon(prop_box, prop_box.property("info_text"))
+        prop_row = len(fields)
 
-        self.pass_panel = PassPanel()
-        self.pass_panel.setMaximumHeight(120)
-        root_layout.addWidget(self.pass_panel)
+        prop_grid.addWidget(
+            self.propagate_btn,
+            prop_row,
+            0,
+            1,
+            3,
+            QtCore.Qt.AlignmentFlag.AlignHCenter,
+        )
+
+        root_layout.addWidget(prop_box, 0)
+        prop_box.setProperty("info_icon_placement", "bottom_right")
+        add_info_icon(
+            prop_box,
+            "Propagation parameters. Set downlink frequency, ground station location, propagation window, and time step.",
+        )
+
+
+        self.pass_panel = PassPreviewPanel()
+        self.pass_panel.setMinimumHeight(205)
+        self.pass_panel.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+        root_layout.addWidget(self.pass_panel, 1)
 
         self.next_pass_btn = QtWidgets.QPushButton("Next Pass Prediction")
-        self.next_pass_btn.setFixedHeight(20)
-        self.next_pass_btn.clicked.connect(self.next_pass_requested.emit)
-        root_layout.addWidget(self.next_pass_btn)
+        self.next_pass_btn.setFixedHeight(28)
+        self.next_pass_btn.clicked.connect(self._on_next_pass_clicked)
 
-        root_layout.addStretch(1)
+        next_pass_row = QtWidgets.QHBoxLayout()
+        next_pass_row.setContentsMargins(6, 4, 10, 8)
+        next_pass_row.setSpacing(0)
+        next_pass_row.addWidget(self.next_pass_btn, 1)
+
+        root_layout.addLayout(next_pass_row, 0)
+
+        root_layout.setStretch(0, 0)
+        root_layout.setStretch(1, 0)
+        root_layout.setStretch(2, 1)
+        root_layout.setStretch(3, 0)
+
+        self.setStyleSheet(TLE_SOFT_ROUNDED_QSS)
+        self._force_tle_preview_default_size()
+
+        # Re-apply after Qt finishes the first layout pass.
+        # This prevents the startup/default preview from collapsing to one line.
+        QtCore.QTimer.singleShot(0, self._force_tle_preview_default_size)
+        QtCore.QTimer.singleShot(120, self._force_tle_preview_default_size)
+        QtCore.QTimer.singleShot(300, self._force_tle_preview_default_size)
+
+    def _force_tle_preview_default_size(self):
+        try:
+            self.tle_text.force_default_height()
+            self.tle_text.updateGeometry()
+
+            # Keep the parent TLE Data group stable after light/dark theme changes.
+            try:
+                self.tle_box.setFixedHeight(326)
+            except Exception:
+                pass
+
+            self.updateGeometry()
+        except Exception:
+            pass
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+
+        if event.type() in (
+            QtCore.QEvent.Type.StyleChange,
+            QtCore.QEvent.Type.PaletteChange,
+            QtCore.QEvent.Type.FontChange,
+            QtCore.QEvent.Type.ApplicationFontChange,
+        ):
+            QtCore.QTimer.singleShot(0, self._force_tle_preview_default_size)
+            QtCore.QTimer.singleShot(120, self._force_tle_preview_default_size)
+
+    def _on_next_pass_clicked(self):
+        set_button_active_working(self.next_pass_btn, True)
+        QtCore.QTimer.singleShot(350, lambda: set_button_active_working(self.next_pass_btn, False))
+        self.next_pass_requested.emit()
 
     def _setup_satellite_combo_view(self):
         self.satellite_combo.setMinimumContentsLength(18)
@@ -666,6 +1086,7 @@ class TLEPanel(QtWidgets.QWidget):
             self.tle_text.clear()
             self.norad_id.clear()
             self.selected_sat_label.setText("Selected: --")
+            self.tle_status_label.setText("Ready")
             return
 
         if select_key:
@@ -705,6 +1126,7 @@ class TLEPanel(QtWidgets.QWidget):
 
         self.norad_id.setText(norad)
         self.tle_text.setPlainText(_make_tle_text(name, line1, line2))
+        self._force_tle_preview_default_size()
 
         full_selected_text = f"Selected: {name}"
 
@@ -715,6 +1137,7 @@ class TLEPanel(QtWidgets.QWidget):
         self.selected_sat_label.setToolTip(full_selected_text)
 
         short_status = f"Selected: {name}"
+
         if norad:
             short_status += f" | {norad}"
 
@@ -779,10 +1202,12 @@ class TLEPanel(QtWidgets.QWidget):
             )
 
     def _on_fetch_norad(self):
+        self._active_fetch_source_button = self.fetch_norad_btn
         norad = self.norad_id.text().strip()
         self._start_fetch_by_norad(norad)
 
     def _on_update_selected(self):
+        self._active_fetch_source_button = self.update_selected_btn
         item = self._current_satellite_item()
 
         if item and item.get("norad_id"):
@@ -807,6 +1232,7 @@ class TLEPanel(QtWidgets.QWidget):
 
         self.fetch_norad_btn.setEnabled(False)
         self.update_selected_btn.setEnabled(False)
+        set_button_active_working(self._active_fetch_source_button, True)
 
         self._fetch_thread = QtCore.QThread(self)
         self._fetch_worker = TLEFetchWorker(norad)
@@ -823,6 +1249,9 @@ class TLEPanel(QtWidgets.QWidget):
     def _on_fetch_finished(self, ok: bool, message: str, item: dict):
         self.fetch_norad_btn.setEnabled(True)
         self.update_selected_btn.setEnabled(True)
+        set_button_active_working(self.fetch_norad_btn, False)
+        set_button_active_working(self.update_selected_btn, False)
+        self._active_fetch_source_button = None
 
         if not ok:
             self.tle_status_label.setText("NORAD update failed")
@@ -870,6 +1299,8 @@ class TLEPanel(QtWidgets.QWidget):
         }
 
     def _on_propagate(self):
+        set_button_active_working(self.propagate_btn, True)
+        QtCore.QTimer.singleShot(350, lambda: set_button_active_working(self.propagate_btn, False))
         payload = self._current_tle_payload()
 
         if not payload:
@@ -927,6 +1358,7 @@ class TLEPanel(QtWidgets.QWidget):
         self.propagate_requested.emit(opts)
 
         status = f"Previewing: {payload['name']}"
+
         if payload["norad_id"]:
             status += f" | {payload['norad_id']}"
 

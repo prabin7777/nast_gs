@@ -1,0 +1,4 @@
+[2026-07-29 05:51:41 UTC] Mission recording started.
+[2026-07-29 05:51:43 UTC] Mission started. Waiting for AOS.
+[2026-07-29 05:51:44 UTC] AOS reached. Doppler, tracking, and rotor enabled.
+[2026-07-29 05:52:02 UTC] Mission recording stopped.

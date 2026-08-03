@@ -10,7 +10,7 @@ import re
 from nast_gs.prop.propagator import current_state
 
 
-MISSION_QSS = """
+MISSION_QSS_DARK = """
 QWidget {
     background-color: #1E1E1E;
     color: #FFFFFF;
@@ -28,6 +28,7 @@ QLabel {
 QLabel#MissionTitle {
     font-size: 10pt;
     font-weight: bold;
+    color: #FFFFFF;
 }
 
 QLabel#MissionState {
@@ -36,21 +37,11 @@ QLabel#MissionState {
     color: #FFFFFF;
 }
 
-QLabel#SignalGood {
-    color: #FFFFFF;
-    font-weight: bold;
-}
-
-QLabel#SignalBad {
-    color: #CCCCCC;
-    font-weight: normal;
-}
-
 QGroupBox {
     background-color: #242424;
     color: #FFFFFF;
     border: 1px solid #3A3A3A;
-    border-radius: 1px;
+    border-radius: 6px;
     margin-top: 8px;
     font-weight: normal;
     font-size: 8pt;
@@ -61,20 +52,23 @@ QGroupBox::title {
     left: 7px;
     padding: 0 3px;
     color: #FFFFFF;
+    background-color: #1E1E1E;
 }
 
 QPushButton {
     background-color: #3A3A3A;
     color: #FFFFFF;
-    border: 1px solid #555555;
-    border-radius: 1px;
-    padding: 3px 7px;
-    min-height: 22px;
+    border: 1px solid #777777;
+    border-radius: 6px;
+    padding: 5px 10px;
+    min-height: 26px;
     font-size: 8pt;
+    font-weight: bold;
 }
 
 QPushButton:hover {
     background-color: #444444;
+    border: 1px solid #AAAAAA;
 }
 
 QPushButton:pressed {
@@ -86,21 +80,21 @@ QPushButton:checked {
     color: #FFFFFF;
 }
 
-QPlainTextEdit {
-    background-color: #101010;
+QTextEdit, QPlainTextEdit {
+    background-color: #000000;
     color: #FFFFFF;
-    border: 1px solid #3A3A3A;
-    border-radius: 1px;
+    border: 1px solid #555555;
+    border-radius: 6px;
     font-family: "Consolas", "Courier New", monospace;
     font-size: 8pt;
-    padding: 5px;
+    padding: 6px;
     selection-background-color: #555555;
 }
 
 QSpinBox, QDoubleSpinBox {
     background-color: #101010;
     color: #FFFFFF;
-    border: 1px solid #3A3A3A;
+    border: 1px solid #555555;
     min-height: 20px;
 }
 
@@ -126,7 +120,7 @@ QTableWidget, QTableView {
     color: #FFFFFF;
     gridline-color: #3A3A3A;
     border: 1px solid #3A3A3A;
-    selection-background-color: #4E5A6A;
+    selection-background-color: #555555;
     font-size: 8pt;
 }
 
@@ -142,8 +136,8 @@ QHeaderView::section {
 QProgressBar {
     background-color: #101010;
     color: #FFFFFF;
-    border: 1px solid #3A3A3A;
-    border-radius: 1px;
+    border: 1px solid #555555;
+    border-radius: 6px;
     text-align: center;
     min-height: 16px;
     max-height: 18px;
@@ -153,7 +147,208 @@ QProgressBar {
 QProgressBar::chunk {
     background-color: #888888;
 }
+
+QScrollBar:vertical {
+    background: #151515;
+    width: 10px;
+    margin: 0px;
+}
+
+QScrollBar::handle:vertical {
+    background: #555555;
+    min-height: 20px;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+QScrollBar:horizontal {
+    background: #151515;
+    height: 10px;
+    margin: 0px;
+}
+
+QScrollBar::handle:horizontal {
+    background: #555555;
+    min-width: 20px;
+}
 """
+
+
+MISSION_QSS_LIGHT = """
+QWidget {
+    background-color: #F4F4F4;
+    color: #111111;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 8pt;
+}
+
+QLabel {
+    color: #111111;
+    background: transparent;
+    border: none;
+    font-size: 8pt;
+}
+
+QLabel#MissionTitle {
+    font-size: 10pt;
+    font-weight: bold;
+    color: #111111;
+}
+
+QLabel#MissionState {
+    font-size: 9pt;
+    font-weight: bold;
+    color: #111111;
+}
+
+QGroupBox {
+    background-color: #FFFFFF;
+    color: #111111;
+    border: 1px solid #CFCFCF;
+    border-radius: 6px;
+    margin-top: 8px;
+    font-weight: normal;
+    font-size: 8pt;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 7px;
+    padding: 0 3px;
+    color: #111111;
+    background-color: #F4F4F4;
+}
+
+QPushButton {
+    background-color: #E6E6E6;
+    color: #111111;
+    border: 1px solid #9E9E9E;
+    border-radius: 6px;
+    padding: 5px 10px;
+    min-height: 26px;
+    font-size: 8pt;
+    font-weight: bold;
+}
+
+QPushButton:hover {
+    background-color: #DCDCDC;
+    border: 1px solid #555555;
+}
+
+QPushButton:pressed {
+    background-color: #CFCFCF;
+}
+
+QPushButton:checked {
+    background-color: #C8C8C8;
+    color: #111111;
+}
+
+QTextEdit, QPlainTextEdit {
+    background-color: #FFFFFF;
+    color: #111111;
+    border: 1px solid #BDBDBD;
+    border-radius: 6px;
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 8pt;
+    padding: 6px;
+    selection-background-color: #CFCFCF;
+}
+
+QSpinBox, QDoubleSpinBox {
+    background-color: #FFFFFF;
+    color: #111111;
+    border: 1px solid #BDBDBD;
+    min-height: 20px;
+}
+
+QCheckBox {
+    color: #111111;
+    spacing: 5px;
+}
+
+QCheckBox::indicator {
+    width: 13px;
+    height: 13px;
+    background: #FFFFFF;
+    border: 1px solid #777777;
+}
+
+QCheckBox::indicator:checked {
+    background: #777777;
+    border: 1px solid #555555;
+}
+
+QTableWidget, QTableView {
+    background-color: #FFFFFF;
+    color: #111111;
+    gridline-color: #CFCFCF;
+    border: 1px solid #CFCFCF;
+    selection-background-color: #CFCFCF;
+    font-size: 8pt;
+}
+
+QHeaderView::section {
+    background-color: #E8E8E8;
+    color: #111111;
+    border: 1px solid #CFCFCF;
+    padding: 3px;
+    font-size: 8pt;
+    font-weight: normal;
+}
+
+QProgressBar {
+    background-color: #FFFFFF;
+    color: #111111;
+    border: 1px solid #BDBDBD;
+    border-radius: 6px;
+    text-align: center;
+    min-height: 16px;
+    max-height: 18px;
+    font-size: 7.5pt;
+}
+
+QProgressBar::chunk {
+    background-color: #888888;
+}
+
+QScrollBar:vertical {
+    background: #EFEFEF;
+    width: 10px;
+    margin: 0px;
+}
+
+QScrollBar::handle:vertical {
+    background: #B0B0B0;
+    min-height: 20px;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+QScrollBar:horizontal {
+    background: #EFEFEF;
+    height: 10px;
+    margin: 0px;
+}
+
+QScrollBar::handle:horizontal {
+    background: #B0B0B0;
+    min-width: 20px;
+}
+"""
+
+
+def get_mission_qss(theme_name: str) -> str:
+    if str(theme_name).lower() == "light":
+        return MISSION_QSS_LIGHT
+
+    return MISSION_QSS_DARK
 
 
 MISSION_STEPS = [
@@ -186,25 +381,32 @@ def _format_time_left(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}"
 
 
+def _safe_filename(text: str) -> str:
+    text = str(text or "Satellite").strip()
+    text = re.sub(r"[^A-Za-z0-9_\\-]+", "_", text)
+    text = text.strip("_")
+
+    return text or "Satellite"
+
+
 def _quality_from_elevation(max_el: float) -> str:
     if max_el >= 60:
         return "Excellent"
+
     if max_el >= 30:
         return "Good"
+
     if max_el >= 10:
         return "Weak"
 
     return "Very Low"
 
 
-def _safe_filename(text: str) -> str:
-    text = str(text or "Satellite").strip()
-    text = re.sub(r"[^A-Za-z0-9_\\-]+", "_", text)
-    text = text.strip("_")
-    return text or "Satellite"
-
-
-def pass_quality_score(max_el: float, duration_s: int, signal_dbfs: Optional[float] = None):
+def pass_quality_score(
+    max_el: float,
+    duration_s: int,
+    signal_dbfs: Optional[float] = None,
+):
     score = 0
 
     if max_el >= 60:
@@ -372,9 +574,44 @@ class MissionTimelineWidget(QtWidgets.QWidget):
 
         self.current_step = "TLE"
         self.completed_steps = set()
+        self.current_theme = "dark"
 
         self.setMinimumHeight(50)
         self.setMaximumHeight(54)
+
+    def set_theme(self, theme_name: str):
+        self.current_theme = "light" if str(theme_name).lower() == "light" else "dark"
+        self.update()
+
+    def _colors(self):
+        if self.current_theme == "light":
+            return {
+                "bg": QtGui.QColor("#F4F4F4"),
+                "line": QtGui.QColor("#BDBDBD"),
+                "current_fill": QtGui.QColor("#777777"),
+                "current_border": QtGui.QColor("#333333"),
+                "current_text": QtGui.QColor("#111111"),
+                "done_fill": QtGui.QColor("#CFCFCF"),
+                "done_border": QtGui.QColor("#777777"),
+                "done_text": QtGui.QColor("#333333"),
+                "pending_fill": QtGui.QColor("#FFFFFF"),
+                "pending_border": QtGui.QColor("#AAAAAA"),
+                "pending_text": QtGui.QColor("#555555"),
+            }
+
+        return {
+            "bg": QtGui.QColor("#1E1E1E"),
+            "line": QtGui.QColor("#555555"),
+            "current_fill": QtGui.QColor("#D8D8D8"),
+            "current_border": QtGui.QColor("#FFFFFF"),
+            "current_text": QtGui.QColor("#FFFFFF"),
+            "done_fill": QtGui.QColor("#777777"),
+            "done_border": QtGui.QColor("#BDBDBD"),
+            "done_text": QtGui.QColor("#D8D8D8"),
+            "pending_fill": QtGui.QColor("#303030"),
+            "pending_border": QtGui.QColor("#777777"),
+            "pending_text": QtGui.QColor("#CCCCCC"),
+        }
 
     def set_step(self, step: str):
         step = str(step or "").upper()
@@ -383,18 +620,18 @@ class MissionTimelineWidget(QtWidgets.QWidget):
             return
 
         self.current_step = step
-
         current_index = MISSION_STEPS.index(step)
         self.completed_steps = set(MISSION_STEPS[:current_index])
-
         self.update()
 
     def paintEvent(self, event):
+        colors = self._colors()
+
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
 
         rect = self.rect()
-        painter.fillRect(rect, QtGui.QColor("#1E1E1E"))
+        painter.fillRect(rect, colors["bg"])
 
         margin_x = 18
         y = 24
@@ -404,30 +641,31 @@ class MissionTimelineWidget(QtWidgets.QWidget):
         usable_w = max(1, rect.width() - margin_x * 2)
         gap = usable_w / max(1, total - 1)
 
-        painter.setPen(QtGui.QPen(QtGui.QColor("#555555"), 2))
+        painter.setPen(QtGui.QPen(colors["line"], 2))
         painter.drawLine(margin_x, y, rect.width() - margin_x, y)
 
         for i, step in enumerate(MISSION_STEPS):
             x = int(margin_x + i * gap)
 
             if step == self.current_step:
-                fill = QtGui.QColor("#D8D8D8")
-                border = QtGui.QColor("#FFFFFF")
-                text = QtGui.QColor("#FFFFFF")
+                fill = colors["current_fill"]
+                border = colors["current_border"]
+                text = colors["current_text"]
             elif step in self.completed_steps:
-                fill = QtGui.QColor("#777777")
-                border = QtGui.QColor("#BDBDBD")
-                text = QtGui.QColor("#D8D8D8")
+                fill = colors["done_fill"]
+                border = colors["done_border"]
+                text = colors["done_text"]
             else:
-                fill = QtGui.QColor("#303030")
-                border = QtGui.QColor("#777777")
-                text = QtGui.QColor("#CCCCCC")
+                fill = colors["pending_fill"]
+                border = colors["pending_border"]
+                text = colors["pending_text"]
 
             painter.setPen(QtGui.QPen(border, 1.2))
             painter.setBrush(fill)
             painter.drawEllipse(QtCore.QPoint(x, y), radius, radius)
 
             painter.setPen(text)
+
             font = painter.font()
             font.setPointSize(7)
             font.setBold(True)
@@ -448,7 +686,36 @@ class ElevationGraphWidget(QtWidgets.QWidget):
         super().__init__(parent)
 
         self.points: List[tuple] = []
-        self.setMinimumHeight(112)
+        self.current_theme = "dark"
+        self.setMinimumHeight(90)
+
+    def set_theme(self, theme_name: str):
+        self.current_theme = "light" if str(theme_name).lower() == "light" else "dark"
+        self.update()
+
+    def _colors(self):
+        if self.current_theme == "light":
+            return {
+                "bg": QtGui.QColor("#FFFFFF"),
+                "grid": QtGui.QColor("#D0D0D0"),
+                "axis": QtGui.QColor("#A0A0A0"),
+                "text": QtGui.QColor("#111111"),
+                "muted": QtGui.QColor("#555555"),
+                "line": QtGui.QColor("#555555"),
+                "point": QtGui.QColor("#777777"),
+                "point_border": QtGui.QColor("#222222"),
+            }
+
+        return {
+            "bg": QtGui.QColor("#101010"),
+            "grid": QtGui.QColor("#3A3A3A"),
+            "axis": QtGui.QColor("#777777"),
+            "text": QtGui.QColor("#CCCCCC"),
+            "muted": QtGui.QColor("#CCCCCC"),
+            "line": QtGui.QColor("#D8D8D8"),
+            "point": QtGui.QColor("#AAAAAA"),
+            "point_border": QtGui.QColor("#FFFFFF"),
+        }
 
     def set_profile(self, points: List[tuple]):
         self.points = list(points or [])
@@ -459,11 +726,13 @@ class ElevationGraphWidget(QtWidgets.QWidget):
         self.update()
 
     def paintEvent(self, event):
+        colors = self._colors()
+
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
 
         rect = self.rect()
-        painter.fillRect(rect, QtGui.QColor("#101010"))
+        painter.fillRect(rect, colors["bg"])
 
         left = 38
         right = 10
@@ -477,7 +746,7 @@ class ElevationGraphWidget(QtWidgets.QWidget):
             max(10, rect.height() - top - bottom),
         )
 
-        painter.setPen(QtGui.QPen(QtGui.QColor("#3A3A3A"), 1))
+        painter.setPen(QtGui.QPen(colors["grid"], 1))
 
         for i in range(0, 4):
             y = plot.bottom() - int(plot.height() * i / 3)
@@ -487,10 +756,10 @@ class ElevationGraphWidget(QtWidgets.QWidget):
             x = plot.left() + int(plot.width() * i / 4)
             painter.drawLine(x, plot.top(), x, plot.bottom())
 
-        painter.setPen(QtGui.QPen(QtGui.QColor("#777777"), 1))
+        painter.setPen(QtGui.QPen(colors["axis"], 1))
         painter.drawRect(plot)
 
-        painter.setPen(QtGui.QColor("#CCCCCC"))
+        painter.setPen(colors["text"])
         font = painter.font()
         font.setPointSize(7)
         painter.setFont(font)
@@ -500,6 +769,7 @@ class ElevationGraphWidget(QtWidgets.QWidget):
         painter.drawText(10, plot.bottom(), "0°")
 
         if not self.points:
+            painter.setPen(colors["muted"])
             painter.drawText(
                 plot,
                 QtCore.Qt.AlignmentFlag.AlignCenter,
@@ -510,7 +780,6 @@ class ElevationGraphWidget(QtWidgets.QWidget):
 
         max_el = 90.0
         n = len(self.points)
-
         path = QtGui.QPainterPath()
 
         for i, (_t, el) in enumerate(self.points):
@@ -522,7 +791,7 @@ class ElevationGraphWidget(QtWidgets.QWidget):
             else:
                 path.lineTo(x, y)
 
-        painter.setPen(QtGui.QPen(QtGui.QColor("#D8D8D8"), 2))
+        painter.setPen(QtGui.QPen(colors["line"], 2))
         painter.drawPath(path)
 
         max_index = 0
@@ -536,11 +805,11 @@ class ElevationGraphWidget(QtWidgets.QWidget):
         max_x = plot.left() + (plot.width() * max_index / max(1, n - 1))
         max_y = plot.bottom() - (plot.height() * max(0.0, min(max_el, max_value)) / max_el)
 
-        painter.setPen(QtGui.QPen(QtGui.QColor("#FFFFFF"), 1))
-        painter.setBrush(QtGui.QColor("#AAAAAA"))
+        painter.setPen(QtGui.QPen(colors["point_border"], 1))
+        painter.setBrush(colors["point"])
         painter.drawEllipse(QtCore.QPointF(max_x, max_y), 4, 4)
 
-        painter.setPen(QtGui.QColor("#CCCCCC"))
+        painter.setPen(colors["text"])
         painter.drawText(
             QtCore.QRect(plot.left(), plot.bottom() + 4, plot.width(), 18),
             QtCore.Qt.AlignmentFlag.AlignCenter,
@@ -553,6 +822,8 @@ class ElevationGraphWidget(QtWidgets.QWidget):
 class OperatorChecklistWidget(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
+
+        self.current_theme = "dark"
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -573,6 +844,15 @@ class OperatorChecklistWidget(QtWidgets.QWidget):
 
         layout.addWidget(self.table)
 
+    def set_theme(self, theme_name: str):
+        self.current_theme = "light" if str(theme_name).lower() == "light" else "dark"
+
+    def _status_color(self, ok: bool) -> QtGui.QColor:
+        if self.current_theme == "light":
+            return QtGui.QColor("#333333" if ok else "#777777")
+
+        return QtGui.QColor("#D8D8D8" if ok else "#AFAFAF")
+
     def set_items(self, items: List[tuple]):
         self.table.setRowCount(len(items))
 
@@ -581,7 +861,7 @@ class OperatorChecklistWidget(QtWidgets.QWidget):
             status_text = f"OK - {message}" if ok else f"-- {message}"
 
             status_item = QtWidgets.QTableWidgetItem(status_text)
-            status_item.setForeground(QtGui.QColor("#D8D8D8" if ok else "#AFAFAF"))
+            status_item.setForeground(self._status_color(bool(ok)))
 
             self.table.setItem(row, 0, name_item)
             self.table.setItem(row, 1, status_item)
@@ -652,11 +932,12 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
         self.gs_lat = float(gs_lat)
         self.gs_lon = float(gs_lon)
         self.gs_alt = float(gs_alt)
+        self.current_theme = self._read_theme(parent)
 
         self.setWindowTitle("Next Pass Prediction Table")
         self.resize(980, 460)
         self.setMinimumSize(820, 360)
-        self.setStyleSheet(MISSION_QSS)
+        self.setStyleSheet(get_mission_qss(self.current_theme) + '\n/* MISSION_CONTROL_FILLETED_CLEAN_LAYOUT */\nQGroupBox {\n    border-radius: 8px;\n}\n\nQPushButton {\n    border-radius: 7px;\n    font-weight: normal;\n}\n\nQLineEdit,\nQTextEdit,\nQPlainTextEdit,\nQSpinBox,\nQDoubleSpinBox,\nQTableWidget,\nQTableView,\nQProgressBar {\n    border-radius: 7px;\n}\n\nQProgressBar {\n    min-height: 20px;\n    max-height: 22px;\n}\n')
 
         central = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(central)
@@ -667,7 +948,6 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
         header.setObjectName("MissionTitle")
 
         self.info_label = QtWidgets.QLabel("--")
-        self.info_label.setStyleSheet("font-size: 8pt; color: #DDDDDD;")
 
         self.table = QtWidgets.QTableWidget()
         self.table.setColumnCount(9)
@@ -694,19 +974,22 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
         self.table.verticalHeader().setDefaultSectionSize(22)
 
         btn_row = QtWidgets.QHBoxLayout()
-        btn_row.setSpacing(6)
+        btn_row.setContentsMargins(0, 0, 0, 0)
+        btn_row.setSpacing(4)
 
         self.refresh_btn = QtWidgets.QPushButton("Refresh")
-        self.refresh_btn.setFixedHeight(24)
+        self.refresh_btn.setObjectName("SmallDialogButton")
+        self.refresh_btn.setFixedSize(76, 22)
         self.refresh_btn.clicked.connect(self.refresh_predictions)
 
         self.close_btn = QtWidgets.QPushButton("Close")
-        self.close_btn.setFixedHeight(24)
+        self.close_btn.setObjectName("SmallDialogButton")
+        self.close_btn.setFixedSize(76, 22)
         self.close_btn.clicked.connect(self.close)
 
         btn_row.addStretch(1)
-        btn_row.addWidget(self.refresh_btn)
-        btn_row.addWidget(self.close_btn)
+        btn_row.addWidget(self.refresh_btn, 0)
+        btn_row.addWidget(self.close_btn, 0)
 
         layout.addWidget(header)
         layout.addWidget(self.info_label)
@@ -714,8 +997,92 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
         layout.addLayout(btn_row)
 
         self.setCentralWidget(central)
-
+        self.refresh_theme_styles(self.current_theme)
         self.refresh_predictions()
+
+    def _read_theme(self, parent=None):
+        try:
+            if parent is not None and hasattr(parent, "current_theme"):
+                return "light" if str(parent.current_theme).lower() == "light" else "dark"
+
+            if parent is not None and hasattr(parent, "main_window"):
+                theme_name = getattr(parent.main_window, "current_theme", None)
+                if theme_name is not None:
+                    return "light" if str(theme_name).lower() == "light" else "dark"
+
+            app = QtWidgets.QApplication.instance()
+            if app is not None:
+                theme_name = app.property("theme_name")
+                if theme_name is not None:
+                    return "light" if str(theme_name).lower() == "light" else "dark"
+        except Exception:
+            pass
+
+        return "dark"
+
+    def refresh_theme_styles(self, theme_name=None):
+        if theme_name is None:
+            theme_name = self._read_theme(self.parent())
+
+        self.current_theme = "light" if str(theme_name).lower() == "light" else "dark"
+        self.setStyleSheet(get_mission_qss(self.current_theme) + '\n/* MISSION_CONTROL_FILLETED_CLEAN_LAYOUT */\nQGroupBox {\n    border-radius: 8px;\n}\n\nQPushButton {\n    border-radius: 7px;\n    font-weight: normal;\n}\n\nQLineEdit,\nQTextEdit,\nQPlainTextEdit,\nQSpinBox,\nQDoubleSpinBox,\nQTableWidget,\nQTableView,\nQProgressBar {\n    border-radius: 7px;\n}\n\nQProgressBar {\n    min-height: 20px;\n    max-height: 22px;\n}\n')
+
+        if self.current_theme == "light":
+            self.info_label.setStyleSheet("font-size: 8pt; color: #555555;")
+            small_button_style = """
+                QPushButton#SmallDialogButton {
+                    background-color: #E6E6E6;
+                    color: #111111;
+                    border: 1px solid #9E9E9E;
+                    border-radius: 6px;
+                    padding: 1px 6px;
+                    font-size: 8pt;
+                    font-weight: normal;
+                    min-height: 20px;
+                    max-height: 22px;
+                }
+
+                QPushButton#SmallDialogButton:hover {
+                    background-color: #DCDCDC;
+                    border: 1px solid #777777;
+                }
+
+                QPushButton#SmallDialogButton:pressed {
+                    background-color: #CFCFCF;
+                }
+            """
+        else:
+            self.info_label.setStyleSheet("font-size: 8pt; color: #DDDDDD;")
+            small_button_style = """
+                QPushButton#SmallDialogButton {
+                    background-color: #3A3A3A;
+                    color: #FFFFFF;
+                    border: 1px solid #555555;
+                    border-radius: 6px;
+                    padding: 1px 6px;
+                    font-size: 8pt;
+                    font-weight: normal;
+                    min-height: 20px;
+                    max-height: 22px;
+                }
+
+                QPushButton#SmallDialogButton:hover {
+                    background-color: #444444;
+                    border: 1px solid #777777;
+                }
+
+                QPushButton#SmallDialogButton:pressed {
+                    background-color: #2A2A2A;
+                }
+            """
+
+        try:
+            self.refresh_btn.setStyleSheet(small_button_style)
+            self.close_btn.setStyleSheet(small_button_style)
+        except Exception:
+            pass
+
+        self.update()
 
     def update_context(
         self,
@@ -730,7 +1097,6 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
         self.gs_lat = float(gs_lat)
         self.gs_lon = float(gs_lon)
         self.gs_alt = float(gs_alt)
-
         self.refresh_predictions()
 
     def refresh_predictions(self):
@@ -745,7 +1111,9 @@ class PassPredictionWindow(QtWidgets.QMainWindow):
             f"{self.gs_lat:.6f}, {self.gs_lon:.6f}, {self.gs_alt:.1f} m | Window: next 24 hours"
         )
 
-        QtWidgets.QApplication.processEvents(QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        QtWidgets.QApplication.processEvents(
+            QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+        )
 
         passes = compute_next_passes(
             tle=self.tle,
@@ -790,6 +1158,7 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         super().__init__(main_window)
 
         self.main_window = main_window
+        self.current_theme = self._read_theme_from_main_window()
 
         self.pass_list: List[Dict[str, Any]] = []
         self.active_pass: Optional[Dict[str, Any]] = None
@@ -800,20 +1169,18 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         self._last_context_key = None
         self._pending_context_key = None
         self._last_log_message = ""
-
         self._pass_thread = None
         self._pass_worker = None
 
         self.recorder = MissionRecorder()
         self.record_folder = None
-
         self.signal_detected_once = False
         self.signal_threshold_dbfs = -55
 
         self.setWindowTitle("Mission Control Mode")
-        self.resize(980, 680)
-        self.setMinimumSize(880, 600)
-        self.setStyleSheet(MISSION_QSS)
+        self.resize(1080, 720)
+        self.setMinimumSize(960, 640)
+        self.setStyleSheet(get_mission_qss(self.current_theme))
 
         central = QtWidgets.QWidget()
         root = QtWidgets.QVBoxLayout(central)
@@ -834,44 +1201,70 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         title_row.addWidget(self.state_big_label, 0)
 
         self.timeline = MissionTimelineWidget()
+        self.timeline.set_theme(self.current_theme)
 
-        content_split = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-        content_split.setChildrenCollapsible(False)
-        content_split.setHandleWidth(6)
+        # Mission body uses a normal layout, not a splitter.
+        # This prevents the vertical splitter/drag border from painting over
+        # the left boxes, elevation graph, buttons, and mission log.
+        self.mission_body = QtWidgets.QWidget()
+        body_layout = QtWidgets.QHBoxLayout(self.mission_body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(10)
 
         left_widget = QtWidgets.QWidget()
+        left_widget.setFixedWidth(360)
+        left_widget.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Fixed,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+
         left_layout = QtWidgets.QVBoxLayout(left_widget)
         left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(6)
+        left_layout.setSpacing(8)
 
         right_widget = QtWidgets.QWidget()
+        right_widget.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+
         right_layout = QtWidgets.QVBoxLayout(right_widget)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(6)
+        right_layout.setSpacing(8)
 
         left_layout.addWidget(self._build_status_box(), 0)
         left_layout.addWidget(self._build_signal_box(), 0)
         left_layout.addWidget(self._build_rotor_safety_box(), 0)
         left_layout.addWidget(self._build_checklist_box(), 1)
 
-        right_layout.addWidget(self._build_elevation_graph_box(), 0)
+        self.elevation_graph_box = self._build_elevation_graph_box()
+        right_layout.addWidget(self.elevation_graph_box, 0)
 
         self.progress = QtWidgets.QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.setFormat("Mission Progress: %p%")
-
+        self.progress.setFixedHeight(20)
         right_layout.addWidget(self.progress, 0)
-        right_layout.addLayout(self._build_button_row(), 0)
-        right_layout.addWidget(self._build_log_box(), 1)
 
-        content_split.addWidget(left_widget)
-        content_split.addWidget(right_widget)
-        content_split.setSizes([350, 620])
+        right_layout.addLayout(self._build_button_row(), 0)
+        right_layout.addSpacing(6)
+
+        self.mission_log_box = self._build_log_box()
+        right_layout.addWidget(self.mission_log_box, 3)
+
+        right_layout.setStretch(0, 0)
+        right_layout.setStretch(1, 0)
+        right_layout.setStretch(2, 0)
+        right_layout.setStretch(3, 0)
+        right_layout.setStretch(4, 3)
+
+        body_layout.addWidget(left_widget, 0)
+        body_layout.addWidget(right_widget, 1)
 
         root.addLayout(title_row)
         root.addWidget(self.timeline)
-        root.addWidget(content_split, 1)
+        root.addWidget(self.mission_body, 1)
 
         self.setCentralWidget(central)
 
@@ -879,7 +1272,116 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self._mission_tick)
 
+        self.refresh_theme_styles(self.current_theme)
+        QtCore.QTimer.singleShot(0, self._layout_mission_log_box)
+        QtCore.QTimer.singleShot(120, self._layout_mission_log_box)
         QtCore.QTimer.singleShot(120, self.prepare_mission_context)
+
+
+    def _mission_splitter_style(self) -> str:
+        if str(getattr(self, "current_theme", "dark")).lower() == "light":
+            return """
+            QSplitter#MissionContentSplitter::handle {
+                background-color: #D0D0D0;
+                border: 0px solid transparent;
+                border-radius: 6px;
+                width: 6px;
+            }
+
+            QSplitter#MissionContentSplitter::handle:hover {
+                background-color: #B8DFF0;
+            }
+            """
+
+        return """
+        QSplitter#MissionContentSplitter::handle {
+            background-color: #4A4A4A;
+            border: 0px solid transparent;
+            border-radius: 6px;
+            width: 6px;
+        }
+
+        QSplitter#MissionContentSplitter::handle:hover {
+            background-color: #6A6A6A;
+        }
+        """
+
+    def _refresh_mission_splitter_style(self):
+        try:
+            if hasattr(self, "content_split"):
+                self.content_split.setStyleSheet(self._mission_splitter_style())
+        except Exception:
+            pass
+
+    def _read_theme_from_main_window(self):
+        try:
+            theme_name = getattr(self.main_window, "current_theme", None)
+
+            if theme_name is None:
+                app = QtWidgets.QApplication.instance()
+                if app is not None:
+                    theme_name = app.property("theme_name")
+
+            return "light" if str(theme_name).lower() == "light" else "dark"
+        except Exception:
+            return "dark"
+
+    def _strong_text_color(self):
+        if getattr(self, "current_theme", "dark") == "light":
+            return "#111111"
+        return "#FFFFFF"
+
+    def _muted_text_color(self):
+        if getattr(self, "current_theme", "dark") == "light":
+            return "#555555"
+        return "#CCCCCC"
+
+    def refresh_theme_styles(self, theme_name=None):
+        if theme_name is None:
+            theme_name = self._read_theme_from_main_window()
+
+        self.current_theme = "light" if str(theme_name).lower() == "light" else "dark"
+        self.setStyleSheet(get_mission_qss(self.current_theme))
+
+        try:
+            self.timeline.set_theme(self.current_theme)
+        except Exception:
+            pass
+
+        try:
+            self.elevation_graph.set_theme(self.current_theme)
+        except Exception:
+            pass
+
+        try:
+            self.checklist.set_theme(self.current_theme)
+        except Exception:
+            pass
+
+        try:
+            self.signal_alert_label.setStyleSheet(f"color: {self._muted_text_color()};")
+        except Exception:
+            pass
+
+        try:
+            self._refresh_action_button_styles()
+        except Exception:
+            pass
+
+        try:
+            self._refresh_log_editor_style()
+            QtCore.QTimer.singleShot(0, self._force_mission_log_size)
+            QtCore.QTimer.singleShot(120, self._force_mission_log_size)
+        except Exception:
+            pass
+
+        try:
+            if hasattr(self, "_pass_window"):
+                self._pass_window.refresh_theme_styles(self.current_theme)
+        except Exception:
+            pass
+
+        self.update()
 
     def _build_status_box(self):
         status_box = QtWidgets.QGroupBox("Mission Status")
@@ -932,8 +1434,8 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         layout.setContentsMargins(8, 12, 8, 8)
 
         self.checklist = OperatorChecklistWidget()
+        self.checklist.set_theme(self.current_theme)
         layout.addWidget(self.checklist)
-
         return box
 
     def _build_signal_box(self):
@@ -946,7 +1448,7 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         self.signal_status_label = QtWidgets.QLabel("Signal: --")
         self.signal_rssi_label = QtWidgets.QLabel("RSSI: -- dBFS")
         self.signal_alert_label = QtWidgets.QLabel("Waiting for signal")
-        self.signal_alert_label.setObjectName("SignalBad")
+        self.signal_alert_label.setStyleSheet(f"color: {self._muted_text_color()};")
 
         self.signal_threshold_spin = QtWidgets.QSpinBox()
         self.signal_threshold_spin.setRange(-100, 0)
@@ -960,7 +1462,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         layout.addWidget(QtWidgets.QLabel("Threshold:"), 2, 0)
         layout.addWidget(self.signal_threshold_spin, 2, 1)
         layout.addWidget(self.signal_alert_label, 3, 0, 1, 2)
-
         return box
 
     def _build_rotor_safety_box(self):
@@ -998,32 +1499,34 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         self.max_el_spin.setFixedHeight(21)
 
         self.emergency_stop_btn = QtWidgets.QPushButton("Emergency Stop")
-        self.emergency_stop_btn.setFixedHeight(22)
+        self.emergency_stop_btn.setFixedHeight(30)
         self.emergency_stop_btn.clicked.connect(self._emergency_stop_rotor)
 
         layout.addWidget(self.rotor_safety_chk, 0, 0, 1, 2)
         layout.addWidget(QtWidgets.QLabel("AZ:"), 1, 0)
+
         az_row = QtWidgets.QHBoxLayout()
         az_row.setContentsMargins(0, 0, 0, 0)
         az_row.setSpacing(4)
         az_row.addWidget(self.min_az_spin)
         az_row.addWidget(self.max_az_spin)
+
         az_widget = QtWidgets.QWidget()
         az_widget.setLayout(az_row)
         layout.addWidget(az_widget, 1, 1)
 
         layout.addWidget(QtWidgets.QLabel("EL:"), 2, 0)
+
         el_row = QtWidgets.QHBoxLayout()
         el_row.setContentsMargins(0, 0, 0, 0)
         el_row.setSpacing(4)
         el_row.addWidget(self.min_el_spin)
         el_row.addWidget(self.max_el_spin)
+
         el_widget = QtWidgets.QWidget()
         el_widget.setLayout(el_row)
         layout.addWidget(el_widget, 2, 1)
-
         layout.addWidget(self.emergency_stop_btn, 3, 0, 1, 2)
-
         return box
 
     def _build_elevation_graph_box(self):
@@ -1032,37 +1535,128 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         layout.setContentsMargins(8, 12, 8, 8)
 
         self.elevation_graph = ElevationGraphWidget()
+        self.elevation_graph.set_theme(self.current_theme)
         layout.addWidget(self.elevation_graph)
-
         return box
+
+    def _mission_button_style(self, role: str = "normal") -> str:
+        if role == "active":
+            return """
+            QPushButton {
+                background-color: #ADD8E6;
+                color: #111111;
+                border: 1px solid #6CA6C1;
+                border-radius: 7px;
+                padding: 4px 8px;
+                font-size: 8pt;
+                font-weight: normal;
+                min-height: 26px;
+            }
+            QPushButton:hover {
+                background-color: #BFEAF7;
+                border: 1px solid #5C9BB8;
+            }
+            QPushButton:pressed {
+                background-color: #9CCFE0;
+                border: 1px solid #4F8DAA;
+            }
+            """
+
+        if self.current_theme == "light":
+            return """
+            QPushButton {
+                background-color: #E6E6E6;
+                color: #111111;
+                border: 1px solid #BDBDBD;
+                border-radius: 7px;
+                padding: 4px 8px;
+                font-size: 8pt;
+                font-weight: normal;
+                min-height: 26px;
+            }
+            QPushButton:hover {
+                background-color: #DCDCDC;
+                border: 1px solid #999999;
+            }
+            QPushButton:pressed {
+                background-color: #CFCFCF;
+            }
+            """
+
+        return """
+        QPushButton {
+            background-color: #3A3A3A;
+            color: #FFFFFF;
+            border: 1px solid #555555;
+            border-radius: 7px;
+            padding: 4px 8px;
+            font-size: 8pt;
+            font-weight: normal;
+            min-height: 26px;
+        }
+        QPushButton:hover {
+            background-color: #444444;
+            border: 1px solid #777777;
+        }
+        QPushButton:pressed {
+            background-color: #2A2A2A;
+        }
+        """
+
+    def _style_action_button(self, button: QtWidgets.QPushButton, role: str = "normal"):
+        button.setMinimumWidth(86)
+        button.setMinimumHeight(24)
+        button.setMaximumHeight(26)
+        button.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+        button.setProperty("mission_role", role)
+        button.setStyleSheet(self._mission_button_style(role))
+
+    def _refresh_action_button_styles(self):
+        for btn in [
+            getattr(self, "start_btn", None),
+            getattr(self, "stop_btn", None),
+            getattr(self, "refresh_btn", None),
+            getattr(self, "pass_table_btn", None),
+            getattr(self, "open_recording_btn", None),
+            getattr(self, "clear_log_btn", None),
+        ]:
+            if btn is None:
+                continue
+
+            role = btn.property("mission_role") or "normal"
+            btn.setStyleSheet(self._mission_button_style(role))
 
     def _build_button_row(self):
         button_row = QtWidgets.QHBoxLayout()
-        button_row.setSpacing(5)
+        button_row.setContentsMargins(0, 2, 0, 2)
+        button_row.setSpacing(6)
 
         self.start_btn = QtWidgets.QPushButton("Start")
-        self.start_btn.setFixedHeight(24)
         self.start_btn.clicked.connect(self.start_mission)
+        self._style_action_button(self.start_btn, "normal")
 
         self.stop_btn = QtWidgets.QPushButton("Stop")
-        self.stop_btn.setFixedHeight(24)
         self.stop_btn.clicked.connect(self.stop_mission)
+        self._style_action_button(self.stop_btn, "normal")
 
         self.refresh_btn = QtWidgets.QPushButton("Refresh")
-        self.refresh_btn.setFixedHeight(24)
         self.refresh_btn.clicked.connect(self.prepare_mission_context)
+        self._style_action_button(self.refresh_btn, "normal")
 
         self.pass_table_btn = QtWidgets.QPushButton("Pass Table")
-        self.pass_table_btn.setFixedHeight(24)
         self.pass_table_btn.clicked.connect(self._open_pass_table)
+        self._style_action_button(self.pass_table_btn, "normal")
 
         self.open_recording_btn = QtWidgets.QPushButton("Recording")
-        self.open_recording_btn.setFixedHeight(24)
         self.open_recording_btn.clicked.connect(self._open_recording_folder)
+        self._style_action_button(self.open_recording_btn, "normal")
 
         self.clear_log_btn = QtWidgets.QPushButton("Clear Log")
-        self.clear_log_btn.setFixedHeight(24)
         self.clear_log_btn.clicked.connect(self._clear_log)
+        self._style_action_button(self.clear_log_btn, "normal")
 
         button_row.addWidget(self.start_btn)
         button_row.addWidget(self.stop_btn)
@@ -1073,16 +1667,104 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
         return button_row
 
+    def _refresh_log_editor_style(self):
+        try:
+            if self.current_theme == "light":
+                self.mission_log_box.setStyleSheet(
+                    """
+                    QFrame#MissionLogBox {
+                        background-color: #F7F7F7;
+                        border: 1px solid #BDBDBD;
+                        border-radius: 8px;
+                    }
+
+                    QLabel#MissionLogTitle {
+                        color: #111111;
+                        background-color: transparent;
+                        font-size: 9pt;
+                        font-weight: normal;
+                    }
+
+                    QPlainTextEdit#MissionLogEditor {
+                        background-color: #FFFFFF;
+                        color: #111111;
+                        border: 1px solid #BDBDBD;
+                        border-radius: 7px;
+                        padding: 7px;
+                        font-family: Consolas, Courier New, monospace;
+                        font-size: 8pt;
+                        selection-background-color: #ADD8E6;
+                        selection-color: #111111;
+                    }
+                    """
+                )
+            else:
+                self.mission_log_box.setStyleSheet(
+                    """
+                    QFrame#MissionLogBox {
+                        background-color: #222222;
+                        border: 1px solid #444444;
+                        border-radius: 8px;
+                    }
+
+                    QLabel#MissionLogTitle {
+                        color: #FFFFFF;
+                        background-color: transparent;
+                        font-size: 9pt;
+                        font-weight: normal;
+                    }
+
+                    QPlainTextEdit#MissionLogEditor {
+                        background-color: #000000;
+                        color: #FFFFFF;
+                        border: 1px solid #555555;
+                        border-radius: 7px;
+                        padding: 7px;
+                        font-family: Consolas, Courier New, monospace;
+                        font-size: 8pt;
+                        selection-background-color: #ADD8E6;
+                        selection-color: #111111;
+                    }
+                    """
+                )
+        except Exception:
+            pass
+
     def _build_log_box(self):
-        log_box = QtWidgets.QGroupBox("Mission Log")
+        log_box = QtWidgets.QFrame()
+        log_box.setObjectName("MissionLogBox")
+        log_box.setMinimumHeight(330)
+        log_box.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+
         log_layout = QtWidgets.QVBoxLayout(log_box)
-        log_layout.setContentsMargins(8, 12, 8, 8)
-        log_layout.setSpacing(4)
+        log_layout.setContentsMargins(10, 8, 10, 10)
+        log_layout.setSpacing(6)
+
+        self.mission_log_title = QtWidgets.QLabel("Mission Log")
+        self.mission_log_title.setObjectName("MissionLogTitle")
+        self.mission_log_title.setFixedHeight(22)
+        self.mission_log_title.setAlignment(
+            QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter
+        )
+        self.mission_log_title.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
 
         self.log = QtWidgets.QPlainTextEdit()
+        self.log.setObjectName("MissionLogEditor")
         self.log.setReadOnly(True)
-        self.log.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
-        self.log.setMinimumHeight(230)
+        self.log.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.log.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.log.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.log.setMaximumBlockCount(3000)
+
+        # The log editor must fill the remaining Mission Log box height.
+        self.log.setMinimumHeight(260)
+        self.log.setMaximumHeight(16777215)
         self.log.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Expanding,
@@ -1090,11 +1772,66 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
         log_font = QtGui.QFont("Consolas")
         log_font.setPointSize(8)
+        log_font.setBold(False)
         self.log.setFont(log_font)
 
+        log_layout.addWidget(self.mission_log_title, 0)
         log_layout.addWidget(self.log, 1)
+        log_layout.setStretch(0, 0)
+        log_layout.setStretch(1, 1)
+
+        self._refresh_log_editor_style()
+        QtCore.QTimer.singleShot(0, self._force_mission_log_size)
+        QtCore.QTimer.singleShot(120, self._force_mission_log_size)
 
         return log_box
+
+    def _layout_mission_log_box(self):
+        try:
+            if not hasattr(self, "mission_log_box") or not hasattr(self, "log"):
+                return
+
+            available = max(260, self.mission_log_box.height() - 46)
+            self.log.setMinimumHeight(available)
+            self.log.setMaximumHeight(16777215)
+            self.log.updateGeometry()
+            self.mission_log_box.updateGeometry()
+        except Exception:
+            pass
+
+    def _force_mission_log_size(self):
+        try:
+            self.mission_log_box.setMinimumHeight(330)
+            self.log.setMinimumHeight(max(260, self.mission_log_box.height() - 46))
+            self.log.setMaximumHeight(16777215)
+            self.log.updateGeometry()
+            self.mission_log_box.updateGeometry()
+        except Exception:
+            pass
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        try:
+            QtCore.QTimer.singleShot(0, self._force_mission_log_size)
+        except Exception:
+            pass
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        try:
+            QtCore.QTimer.singleShot(0, self._force_mission_log_size)
+            QtCore.QTimer.singleShot(120, self._force_mission_log_size)
+        except Exception:
+            pass
+
+    def _set_button_working_state(self, button, active: bool):
+        try:
+            button.setProperty("activeWorking", "true" if active else "false")
+            button.style().unpolish(button)
+            button.style().polish(button)
+            button.update()
+        except Exception:
+            pass
 
     def _on_signal_threshold_changed(self, value: int):
         self.signal_threshold_dbfs = int(value)
@@ -1125,7 +1862,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             return
 
         self._last_log_message = text
-
         now = datetime.utcnow().strftime("%H:%M:%S UTC")
         line = f"[{now}] {text}"
 
@@ -1135,6 +1871,7 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         cursor = self.log.textCursor()
         cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
         self.log.setTextCursor(cursor)
+        self.log.ensureCursorVisible()
 
     def _clear_log(self):
         self.log.clear()
@@ -1142,7 +1879,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
     def _get_current_context(self):
         mw = self.main_window
-
         payload = None
 
         try:
@@ -1154,7 +1890,7 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             return None
 
         tle = payload.get("tle")
-        sat_name = payload.get("name", "Satellite")
+        sat_name = payload.get("name") or payload.get("sat_name") or "Satellite"
 
         try:
             gs_lat = float(mw.tle_panel.gs_lat.value())
@@ -1164,6 +1900,9 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             gs_lat = 0.0
             gs_lon = 0.0
             gs_alt = 0.0
+
+        if not tle:
+            return None
 
         return {
             "tle": tle,
@@ -1200,9 +1939,7 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             self.signal_status_label.setText("Signal: SDR unavailable")
             self.signal_rssi_label.setText("RSSI: -- dBFS")
             self.signal_alert_label.setText("No SDR meter")
-            self.signal_alert_label.setObjectName("SignalBad")
-            self.signal_alert_label.style().unpolish(self.signal_alert_label)
-            self.signal_alert_label.style().polish(self.signal_alert_label)
+            self.signal_alert_label.setStyleSheet(f"color: {self._muted_text_color()};")
             return False
 
         self.signal_rssi_label.setText(f"RSSI: {rssi} dBFS")
@@ -1210,23 +1947,20 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         if rssi >= self.signal_threshold_dbfs:
             self.signal_status_label.setText("Signal: Detected")
             self.signal_alert_label.setText("Signal detected")
-            self.signal_alert_label.setObjectName("SignalGood")
+            self.signal_alert_label.setStyleSheet(
+                f"color: {self._strong_text_color()}; font-weight: bold;"
+            )
 
             if not self.signal_detected_once:
                 self.signal_detected_once = True
                 self._append_log(f"Signal detected at {rssi} dBFS.")
 
-            detected = True
-        else:
-            self.signal_status_label.setText("Signal: Weak / none")
-            self.signal_alert_label.setText("Waiting for signal")
-            self.signal_alert_label.setObjectName("SignalBad")
-            detected = False
+            return True
 
-        self.signal_alert_label.style().unpolish(self.signal_alert_label)
-        self.signal_alert_label.style().polish(self.signal_alert_label)
-
-        return detected
+        self.signal_status_label.setText("Signal: Weak / none")
+        self.signal_alert_label.setText("Waiting for signal")
+        self.signal_alert_label.setStyleSheet(f"color: {self._muted_text_color()};")
+        return False
 
     def _update_checklist(self):
         ctx = self._get_current_context()
@@ -1256,6 +1990,7 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         recording_ready = self.record_folder is not None or not self.mission_running
         signal_ok = rssi is not None and rssi >= self.signal_threshold_dbfs
 
+        self.checklist.set_theme(self.current_theme)
         self.checklist.set_items(
             [
                 ("TLE", tle_ok, "loaded" if tle_ok else "missing"),
@@ -1287,6 +2022,8 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         ctx = self._get_current_context()
 
         if ctx is None:
+            self.active_pass = None
+            self.pass_list = []
             self._set_state("No TLE")
             self.sat_label.setText("Satellite: --")
             self.aos_label.setText("AOS: --")
@@ -1304,7 +2041,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             return
 
         ctx_key = self._context_key(ctx)
-
         self.sat_label.setText(f"Satellite: {ctx['sat_name']}")
         self.gs_label.setText(
             f"GS: {ctx['gs_lat']:.4f}, {ctx['gs_lon']:.4f}, {ctx['gs_alt']:.1f} m"
@@ -1358,7 +2094,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             return
 
         ctx = self._get_current_context()
-
         if ctx is None:
             return
 
@@ -1403,20 +2138,16 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         self.quality_label.setText(
             f"Quality: {self.active_pass['score_label']} ({self.active_pass['score']}/100)"
         )
-
         self.elevation_graph.set_profile(self.active_pass.get("profile", []))
-
         self._set_state("Ready")
         self.timeline.set_step("PASS")
         self.progress.setValue(0)
-
         self._append_log(
             f"Mission prepared for {ctx['sat_name']} | "
             f"AOS {_format_short_dt(self.active_pass['aos'])} | "
             f"LOS {_format_short_dt(self.active_pass['los'])} | "
             f"Quality {self.active_pass['score_label']}"
         )
-
         self._update_checklist()
 
     def start_mission(self):
@@ -1426,12 +2157,12 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             return
 
         ctx = self._get_current_context()
-
         if ctx is None:
             self._append_log("Mission cannot start because TLE context is missing.")
             return
 
         self.mission_running = True
+        self._set_button_working_state(self.start_btn, True)
         self.tracking_started_by_mission = False
         self.signal_detected_once = False
 
@@ -1461,7 +2192,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             pass
 
         self.timer.start()
-
         self._set_state("Waiting for AOS")
         self.timeline.set_step("WAIT")
         self._append_log("Mission started. Waiting for AOS.")
@@ -1469,6 +2199,7 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
     def stop_mission(self):
         self.mission_running = False
+        self._set_button_working_state(self.start_btn, False)
         self.timer.stop()
 
         try:
@@ -1490,7 +2221,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             pass
 
         stopped_folder = self.recorder.stop()
-
         self._set_state("Stopped")
         self.timeline.set_step("DONE")
         self.progress.setValue(0)
@@ -1523,7 +2253,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
         try:
             safety_enabled = self.rotor_safety_chk.isChecked()
-
             if safety_enabled:
                 if hasattr(self.main_window, "set_rotor_safety"):
                     self.main_window.set_rotor_safety(
@@ -1536,7 +2265,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
             if not self.main_window.rotor_btn.isChecked():
                 self.main_window.rotor_btn.setChecked(True)
-
         except Exception:
             pass
 
@@ -1547,8 +2275,8 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
     def _complete_mission(self):
         self.mission_running = False
+        self._set_button_working_state(self.start_btn, False)
         self.timer.stop()
-
         self.timeline.set_step("LOS")
 
         try:
@@ -1570,7 +2298,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             pass
 
         stopped_folder = self.recorder.stop()
-
         self._set_state("Completed")
         self.timeline.set_step("DONE")
         self.progress.setValue(100)
@@ -1605,7 +2332,6 @@ class MissionControlWindow(QtWidgets.QMainWindow):
 
         if aos <= now <= los:
             self._activate_tracking()
-
             total = max(1.0, (los - aos).total_seconds())
             elapsed = max(0.0, (now - aos).total_seconds())
             percent = int(max(0, min(100, (elapsed / total) * 100)))
@@ -1640,6 +2366,8 @@ class MissionControlWindow(QtWidgets.QMainWindow):
             gs_lon=ctx["gs_lon"],
             gs_alt=ctx["gs_alt"],
         )
+
+        win.refresh_theme_styles(self.current_theme)
         win.show()
         win.raise_()
         win.activateWindow()
@@ -1669,3 +2397,17 @@ class MissionControlWindow(QtWidgets.QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def closeEvent(self, event: QtGui.QCloseEvent):
+        try:
+            self.timer.stop()
+        except Exception:
+            pass
+
+        if self.mission_running:
+            try:
+                self.stop_mission()
+            except Exception:
+                pass
+
+        event.accept()

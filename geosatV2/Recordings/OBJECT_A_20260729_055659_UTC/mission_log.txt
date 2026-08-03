@@ -1,0 +1,2 @@
+[2026-07-29 05:56:59 UTC] Mission recording started.
+[2026-07-29 05:57:00 UTC] Mission started. Waiting for AOS.

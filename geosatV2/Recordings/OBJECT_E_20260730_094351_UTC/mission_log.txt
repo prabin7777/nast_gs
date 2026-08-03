@@ -1,0 +1,4 @@
+[2026-07-30 09:43:51 UTC] Mission recording started.
+[2026-07-30 09:43:51 UTC] Mission started. Waiting for AOS.
+[2026-07-30 09:43:52 UTC] Signal detected at -6 dBFS.
+[2026-07-30 09:44:27 UTC] Mission recording stopped.

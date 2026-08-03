@@ -129,6 +129,46 @@ def add_info_icon(box: QtWidgets.QGroupBox, info_text: str):
 
     return icon
 
+SDR_ACTIVE_BUTTON_QSS = """
+QPushButton {
+    background-color: #ADD8E6;
+    color: #111111;
+    border: 1px solid #6CA6C1;
+    border-radius: 1px;
+    font-weight: normal;
+}
+
+QPushButton:hover {
+    background-color: #BFEAF7;
+    border: 1px solid #5C9BB8;
+}
+
+QPushButton:pressed {
+    background-color: #9CCFE0;
+    border: 1px solid #4F8DAA;
+}
+"""
+
+
+def set_button_active_working(button: Optional[QtWidgets.QPushButton], active: bool):
+    if button is None:
+        return
+
+    try:
+        button.setProperty("activeWorking", "true" if active else "false")
+
+        if active:
+            button.setStyleSheet(SDR_ACTIVE_BUTTON_QSS)
+        else:
+            button.setStyleSheet("")
+
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
+
+    except Exception:
+        pass
+
 
 class FlatSpectrumWidget(QtWidgets.QWidget):
     def __init__(self, parent=None):
@@ -389,6 +429,17 @@ class SDRPanel(QtWidgets.QWidget):
         }
         """
 
+
+    def _set_button_working_state(self, button, active: bool):
+        set_button_active_working(button, active)
+
+    def _flash_button(self, button, duration_ms: int = 350):
+        self._set_button_working_state(button, True)
+        QtCore.QTimer.singleShot(
+            duration_ms,
+            lambda: self._set_button_working_state(button, False),
+        )
+
     def _build_ui(self):
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(4, 4, 4, 4)
@@ -414,7 +465,7 @@ class SDRPanel(QtWidgets.QWidget):
         self.refresh_btn = QtWidgets.QPushButton("Refresh")
         self.refresh_btn.setFixedHeight(20)
         self.refresh_btn.setFixedWidth(62)
-        self.refresh_btn.clicked.connect(self._refresh)
+        self.refresh_btn.clicked.connect(self._on_refresh_clicked)
 
         device_row = QtWidgets.QHBoxLayout()
         device_row.setContentsMargins(0, 0, 0, 0)
@@ -579,6 +630,10 @@ class SDRPanel(QtWidgets.QWidget):
         except Exception:
             pass
 
+    def _on_refresh_clicked(self):
+        self._flash_button(self.refresh_btn)
+        self._refresh()
+
     def _refresh(self):
         current = self.device_combo.currentText()
         self.device_combo.blockSignals(True)
@@ -618,9 +673,11 @@ class SDRPanel(QtWidgets.QWidget):
     def _on_toggle(self, checked: bool):
         if checked:
             self.start_btn.setText("Stop Device")
+            self._set_button_working_state(self.start_btn, True)
             self._start_device()
         else:
             self.start_btn.setText("Start Device")
+            self._set_button_working_state(self.start_btn, False)
             self._stop_device()
 
     def _start_device(self):
@@ -668,6 +725,7 @@ class SDRPanel(QtWidgets.QWidget):
             self.start_btn.setChecked(False)
             self.start_btn.blockSignals(False)
             self.start_btn.setText("Start Device")
+            self._set_button_working_state(self.start_btn, False)
 
     def _stop_device(self):
         self._stop_device_internal(emit=True)
@@ -694,6 +752,7 @@ class SDRPanel(QtWidgets.QWidget):
         self.sdr = None
         self.doppler = None
         self.signal_meter.setValue(-100)
+        self._set_button_working_state(self.start_btn, False)
 
         if emit:
             self.device_stopped.emit()
@@ -801,8 +860,10 @@ class SDRPanel(QtWidgets.QWidget):
 
     def _on_audio_toggle(self, checked: bool):
         if checked:
+            self._set_button_working_state(self.play_audio_btn, True)
             self._start_audio()
         else:
+            self._set_button_working_state(self.play_audio_btn, False)
             self._stop_audio()
 
     def _start_audio(self):
@@ -815,6 +876,7 @@ class SDRPanel(QtWidgets.QWidget):
             self.play_audio_btn.blockSignals(True)
             self.play_audio_btn.setChecked(False)
             self.play_audio_btn.blockSignals(False)
+            self._set_button_working_state(self.play_audio_btn, False)
             return
 
         if not self.start_btn.isChecked():
@@ -860,6 +922,7 @@ class SDRPanel(QtWidgets.QWidget):
             self.play_audio_btn.setChecked(False)
             self.play_audio_btn.blockSignals(False)
             self.play_audio_btn.setText("Play Demod Audio")
+            self._set_button_working_state(self.play_audio_btn, False)
 
     def _stop_audio(self):
         try:
@@ -882,6 +945,7 @@ class SDRPanel(QtWidgets.QWidget):
             self.play_audio_btn.setChecked(False)
             self.play_audio_btn.blockSignals(False)
             self.play_audio_btn.setText("Play Demod Audio")
+            self._set_button_working_state(self.play_audio_btn, False)
         except Exception:
             pass
 
@@ -999,6 +1063,8 @@ class SDRPanel(QtWidgets.QWidget):
         return audio.astype(np.float32)
 
     def _open_spectrum_window(self):
+        self._flash_button(self.open_spec_btn)
+
         if self.spec_window is None:
             self.spec_window = FlatSpectrumWindow(self)
 
@@ -1007,6 +1073,8 @@ class SDRPanel(QtWidgets.QWidget):
         self.spec_window.activateWindow()
 
     def _on_save_iq(self):
+        self._flash_button(self.save_iq_btn)
+
         if self.last_samples is None:
             QtWidgets.QMessageBox.information(
                 self,
@@ -1026,6 +1094,8 @@ class SDRPanel(QtWidgets.QWidget):
             np.save(fn, self.last_samples)
 
     def _on_save_audio(self):
+        self._flash_button(self.save_audio_btn)
+
         if self.last_audio is None:
             QtWidgets.QMessageBox.information(
                 self,
