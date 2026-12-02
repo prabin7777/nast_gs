@@ -7,7 +7,7 @@ from typing import Optional, List, Dict, Any
 import json
 import re
 
-from nast_gs.prop.propagator import current_state
+from nast_gs.prop.propagator import current_state, find_passes
 
 
 MISSION_QSS_DARK = """
@@ -459,85 +459,40 @@ def compute_next_passes(
     step_s: int = 120,
     max_passes: int = 6,
 ) -> List[Dict[str, Any]]:
-    now = datetime.utcnow()
-    end_time = now + timedelta(hours=hours)
+    # Exact event search (Skyfield find_events) instead of sampling every
+    # step_s seconds; step_s now only sets the elevation-profile resolution.
+    found = find_passes(
+        tle,
+        start_dt=datetime.utcnow(),
+        hours=hours,
+        gs_lat=gs_lat,
+        gs_lon=gs_lon,
+        max_passes=max_passes,
+        profile_step_s=min(30, max(1, int(step_s))),
+    )
 
     passes = []
-    inside_pass = False
 
-    pass_start = None
-    pass_end = None
-    max_el = -999.0
-    tca_time = None
-    start_az = None
-    end_az = None
-    profile = []
+    for p in found:
+        max_el = float(p["max_el"])
+        duration_s = int(p["duration_s"])
+        score, score_label = pass_quality_score(max_el, duration_s)
 
-    t = now
-
-    while t <= end_time:
-        try:
-            st = current_state(tle, t, gs_lat, gs_lon)
-            el = float(st.get("eldeg", -999.0))
-            az = float(st.get("azdeg", 0.0))
-        except Exception:
-            el = -999.0
-            az = 0.0
-
-        if el > 0.0 and not inside_pass:
-            inside_pass = True
-            pass_start = t
-            pass_end = t
-            max_el = el
-            tca_time = t
-            start_az = az
-            end_az = az
-            profile = [(t, el)]
-
-        elif el > 0.0 and inside_pass:
-            pass_end = t
-            end_az = az
-            profile.append((t, el))
-
-            if el > max_el:
-                max_el = el
-                tca_time = t
-
-        elif el <= 0.0 and inside_pass:
-            inside_pass = False
-
-            if pass_start is not None and pass_end is not None and tca_time is not None:
-                duration_s = max(0, int((pass_end - pass_start).total_seconds()))
-                score, score_label = pass_quality_score(max_el, duration_s)
-
-                passes.append(
-                    {
-                        "aos": pass_start,
-                        "los": pass_end,
-                        "tca": tca_time,
-                        "max_el": max_el,
-                        "duration_s": duration_s,
-                        "start_az": start_az,
-                        "end_az": end_az,
-                        "quality": _quality_from_elevation(max_el),
-                        "score": score,
-                        "score_label": score_label,
-                        "profile": profile,
-                    }
-                )
-
-                if len(passes) >= max_passes:
-                    break
-
-            pass_start = None
-            pass_end = None
-            max_el = -999.0
-            tca_time = None
-            start_az = None
-            end_az = None
-            profile = []
-
-        t += timedelta(seconds=step_s)
+        passes.append(
+            {
+                "aos": p["aos"],
+                "los": p["los"],
+                "tca": p["tca"],
+                "max_el": max_el,
+                "duration_s": duration_s,
+                "start_az": p["start_az"],
+                "end_az": p["end_az"],
+                "quality": _quality_from_elevation(max_el),
+                "score": score,
+                "score_label": score_label,
+                "profile": p["profile"],
+            }
+        )
 
     return passes
 

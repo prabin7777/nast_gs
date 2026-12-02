@@ -8,7 +8,13 @@ import urllib.request
 import urllib.parse
 import json
 
-from nast_gs.prop.propagator import current_state
+from nast_gs.prop.propagator import current_state, find_passes
+
+# Default ground station: NAST, Khumaltar / Satdobato, Lalitpur, Nepal.
+# Altitude is approximate (Kathmandu valley floor); edit if you have a survey value.
+NAST_GS_LAT = 27.656200
+NAST_GS_LON = 85.327700
+NAST_GS_ALT_M = 1330.0
 
 
 def _is_light_theme() -> bool:
@@ -561,68 +567,31 @@ class PassPreviewPanel(QtWidgets.QWidget):
         if not self._tle:
             return []
 
-        now = datetime.utcnow()
-        end_time = now + timedelta(hours=hours)
+        # Exact event search instead of stepping every step_s seconds.
+        try:
+            found = find_passes(
+                self._tle,
+                start_dt=datetime.utcnow(),
+                hours=hours,
+                gs_lat=self._gs_lat,
+                gs_lon=self._gs_lon,
+                gs_alt_m=getattr(self, "_gs_alt", 0.0),
+                max_passes=max_passes,
+            )
+        except Exception:
+            return []
 
-        passes = []
-        inside_pass = False
-
-        pass_start = None
-        pass_end = None
-        max_el = -999.0
-        tca_time = None
-
-        t = now
-
-        while t <= end_time:
-            try:
-                st = current_state(self._tle, t, self._gs_lat, self._gs_lon)
-                el = float(st.get("eldeg", -999.0))
-            except Exception:
-                el = -999.0
-
-            if el > 0.0 and not inside_pass:
-                inside_pass = True
-                pass_start = t
-                pass_end = t
-                max_el = el
-                tca_time = t
-
-            elif el > 0.0 and inside_pass:
-                pass_end = t
-
-                if el > max_el:
-                    max_el = el
-                    tca_time = t
-
-            elif el <= 0.0 and inside_pass:
-                inside_pass = False
-
-                if pass_start is not None and pass_end is not None and tca_time is not None:
-                    duration_s = int((pass_end - pass_start).total_seconds())
-
-                    if duration_s > 0:
-                        passes.append(
-                            {
-                                "aos": pass_start,
-                                "los": pass_end,
-                                "tca": tca_time,
-                                "max_el": max_el,
-                                "duration_s": duration_s,
-                            }
-                        )
-
-                        if len(passes) >= max_passes:
-                            break
-
-                pass_start = None
-                pass_end = None
-                max_el = -999.0
-                tca_time = None
-
-            t += timedelta(seconds=step_s)
-
-        return passes
+        return [
+            {
+                "aos": p["aos"],
+                "los": p["los"],
+                "tca": p["tca"],
+                "max_el": p["max_el"],
+                "duration_s": p["duration_s"],
+            }
+            for p in found
+            if p["duration_s"] > 0
+        ]
 
     def compute_preview(self):
         self.table.setRowCount(0)
@@ -724,7 +693,7 @@ class TLEPanel(QtWidgets.QWidget):
             "Load/select satellite TLE and preview it on the map."
         )
         # Fixed TLE section height: large enough for 3-line TLE preview by default.
-        tle_box.setFixedHeight(326)
+        tle_box.setFixedHeight(352)
         tle_box.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Fixed,
@@ -733,6 +702,13 @@ class TLEPanel(QtWidgets.QWidget):
         tle_layout = QtWidgets.QVBoxLayout(tle_box)
         tle_layout.setContentsMargins(8, 10, 8, 12)
         tle_layout.setSpacing(3)
+
+        # Step 1 of the workflow: load a TLE file first, then select and work.
+        self.load_button = QtWidgets.QPushButton("Load TLE")
+        self.load_button.setFixedHeight(22)
+        self.load_button.setToolTip("Step 1: load a TLE file")
+        self.load_button.clicked.connect(self._on_load_file)
+        tle_layout.addWidget(self.load_button)
 
         sat_row = QtWidgets.QGridLayout()
         sat_row.setContentsMargins(0, 0, 0, 0)
@@ -765,15 +741,10 @@ class TLEPanel(QtWidgets.QWidget):
         btn_row = QtWidgets.QHBoxLayout()
         btn_row.setSpacing(4)
 
-        self.load_button = QtWidgets.QPushButton("Load TLE")
-        self.load_button.setFixedHeight(22)
-        self.load_button.clicked.connect(self._on_load_file)
-
         self.update_selected_btn = QtWidgets.QPushButton("Update")
         self.update_selected_btn.setFixedHeight(22)
         self.update_selected_btn.clicked.connect(self._on_update_selected)
 
-        btn_row.addWidget(self.load_button)
         btn_row.addWidget(self.update_selected_btn)
 
         tle_layout.addLayout(btn_row)
@@ -838,6 +809,7 @@ class TLEPanel(QtWidgets.QWidget):
         add_info_icon(tle_box, tle_box.property("info_text"))
 
         prop_box = QtWidgets.QGroupBox("Propagation Parameters")
+        self.prop_box = prop_box
         prop_box.setProperty(
             "info_text",
             "Set downlink frequency, ground station, duration and step size."
@@ -866,17 +838,17 @@ class TLEPanel(QtWidgets.QWidget):
         self.gs_lat = QtWidgets.QDoubleSpinBox()
         self.gs_lat.setRange(-90.0, 90.0)
         self.gs_lat.setDecimals(6)
-        self.gs_lat.setValue(25.0)
+        self.gs_lat.setValue(NAST_GS_LAT)
 
         self.gs_lon = QtWidgets.QDoubleSpinBox()
         self.gs_lon.setRange(-180.0, 180.0)
         self.gs_lon.setDecimals(6)
-        self.gs_lon.setValue(-80.0)
+        self.gs_lon.setValue(NAST_GS_LON)
 
         self.gs_alt = QtWidgets.QDoubleSpinBox()
         self.gs_alt.setRange(-500.0, 10000.0)
         self.gs_alt.setDecimals(1)
-        self.gs_alt.setValue(5.0)
+        self.gs_alt.setValue(NAST_GS_ALT_M)
         self.gs_alt.setSuffix(" m")
 
         self.minutes = QtWidgets.QSpinBox()
@@ -931,7 +903,17 @@ class TLEPanel(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Expanding,
         )
-        root_layout.addWidget(self.pass_panel, 1)
+        # Framed like the other modules so it can carry the pop-out button.
+        self.pass_box = QtWidgets.QGroupBox("Pass Prediction")
+        self.pass_box.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
+        pass_box_layout = QtWidgets.QVBoxLayout(self.pass_box)
+        pass_box_layout.setContentsMargins(2, 8, 0, 2)
+        pass_box_layout.setSpacing(0)
+        pass_box_layout.addWidget(self.pass_panel, 1)
+        root_layout.addWidget(self.pass_box, 1)
 
         self.next_pass_btn = QtWidgets.QPushButton("Next Pass Prediction")
         self.next_pass_btn.setFixedHeight(28)
@@ -965,7 +947,7 @@ class TLEPanel(QtWidgets.QWidget):
 
             # Keep the parent TLE Data group stable after light/dark theme changes.
             try:
-                self.tle_box.setFixedHeight(326)
+                self.tle_box.setFixedHeight(352)
             except Exception:
                 pass
 

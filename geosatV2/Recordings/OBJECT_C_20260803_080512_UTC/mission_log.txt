@@ -1,0 +1,5 @@
+[2026-08-03 08:05:12 UTC] Mission recording started.
+[2026-08-03 08:05:12 UTC] Mission started. Waiting for AOS.
+[2026-08-03 08:05:13 UTC] Signal detected at -6 dBFS.
+[2026-08-03 08:05:32 UTC] Emergency rotor stop triggered.
+[2026-08-03 08:05:40 UTC] Mission recording stopped.

@@ -18,6 +18,13 @@ from nast_gs.sdr.doppler import DopplerController
 from nast_gs.rotor.controller import SimulatedRotor
 from nast_gs.config import load_config, save_config
 from nast_gs.ntp import get_ntp_time
+import threading
+from datetime import datetime as _dt, timezone as _tz
+
+
+class _NtpSignals(QtCore.QObject):
+    """Carries an NTP result from the worker thread back to the GUI thread."""
+    done = QtCore.pyqtSignal(object, str)
 
 
 DEFAULT_INFO_TEXTS = {
@@ -637,6 +644,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._current_gs = (27.7000, 85.3200)
         self._downlink_hz = 145_800_000.0
         self._ntp_time = None
+        self._ntp_offset = None  # timedelta: NTP time minus local clock
+        self._ntp_signals = _NtpSignals(self)
+        self._ntp_signals.done.connect(self._on_ntp_result)
 
         self.sdr = SimulatedSDR()
         self.doppler_ctrl = DopplerController(self.sdr, center_freq_hz=self._downlink_hz)
@@ -774,6 +784,31 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._load_config_values()
         self._park_rotor(force=True)
+        self._add_popout_buttons()
+
+    def _add_popout_buttons(self):
+        """Small pop-out button on each module: opens it in its own window."""
+        from nast_gs.gui.popout import add_popout
+
+        modules = [
+            (getattr(self.tle_panel, "tle_box", None), "TLE Data"),
+            (getattr(self.tle_panel, "prop_box", None), "Propagation Parameters"),
+            (getattr(self.tle_panel, "pass_box", None), "Pass Prediction"),
+            (getattr(self, "sdr_box", None), "SDR / Doppler Control"),
+            (getattr(self, "tracking_box", None), "Tracking / NTP Control"),
+            (getattr(self, "rotor_box", None), "Rotor Hardware Control"),
+        ]
+
+        self._popouts = {}
+
+        for widget, title in modules:
+            if widget is None:
+                continue
+            try:
+                size = QtCore.QSize(560, 460) if title == "Pass Prediction" else None
+                self._popouts[title] = add_popout(widget, title, size)
+            except Exception:
+                pass
 
     def _build_header(self):
         header = QtWidgets.QWidget()
@@ -864,6 +899,7 @@ class MainWindow(QtWidgets.QMainWindow):
         right_layout.setSpacing(6)
 
         sdr_box = QtWidgets.QGroupBox("SDR / Doppler Control")
+        self.sdr_box = sdr_box
         sdr_box.setProperty("info_text", DEFAULT_INFO_TEXTS["SDR / Doppler Control"])
 
         sdr_layout = QtWidgets.QVBoxLayout(sdr_box)
@@ -892,6 +928,7 @@ class MainWindow(QtWidgets.QMainWindow):
         right_layout.addWidget(sdr_box)
 
         tracking_box = QtWidgets.QGroupBox("Tracking / NTP Control")
+        self.tracking_box = tracking_box
         tracking_box.setProperty("info_text", DEFAULT_INFO_TEXTS["Tracking / NTP Control"])
 
         tracking_layout = QtWidgets.QVBoxLayout(tracking_box)
@@ -938,6 +975,7 @@ class MainWindow(QtWidgets.QMainWindow):
         right_layout.addWidget(tracking_box)
 
         rotor_box = QtWidgets.QGroupBox("Rotor Hardware Control")
+        self.rotor_box = rotor_box
         rotor_box.setProperty("info_text", DEFAULT_INFO_TEXTS["Rotor Hardware Control"])
 
         rotor_layout = QtWidgets.QVBoxLayout(rotor_box)
@@ -1070,18 +1108,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _load_config_values(self):
         cfg = load_config() or {}
 
-        lat = cfg.get("gs_lat", None)
-        lon = cfg.get("gs_lon", None)
-        alt = cfg.get("gs_alt", None)
-
-        if lat is not None and hasattr(self.tle_panel, "gs_lat"):
-            self.tle_panel.gs_lat.setValue(float(lat))
-
-        if lon is not None and hasattr(self.tle_panel, "gs_lon"):
-            self.tle_panel.gs_lon.setValue(float(lon))
-
-        if alt is not None and hasattr(self.tle_panel, "gs_alt"):
-            self.tle_panel.gs_alt.setValue(float(alt))
+        # The app always starts with NAST (Satdobato, Lalitpur) as the ground
+        # station; the TLE panel's defaults hold those coordinates. A different
+        # station can still be typed in for the session.
 
         dl = cfg.get("downlink_hz", None)
 
@@ -1329,8 +1358,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         start = opts.get("start")
 
-        if self.use_ntp_chk.isChecked() and self._ntp_time is not None:
-            start = self._ntp_time
+        ntp_now = self._ntp_now()
+        if ntp_now is not None:
+            start = ntp_now
 
         try:
             pts = propagate_tle(
@@ -1366,11 +1396,18 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             self.doppler_ctrl = DopplerController(self.sdr, center_freq_hz=self._downlink_hz)
 
-        try:
-            if self.sdr_panel and getattr(self.sdr_panel, "sdr", None) is not None:
-                self.sdr_panel.apply_doppler(self._downlink_hz)
-        except Exception:
-            pass
+        if self._doppler_enabled:
+            # Doppler may have been enabled before a TLE existed; start tracking
+            # now and apply an initial correction immediately.
+            if not self._tracking_timer.isActive():
+                self._tracking_timer.start()
+            self._on_tracking_tick()
+        else:
+            try:
+                if self.sdr_panel and getattr(self.sdr_panel, "sdr", None) is not None:
+                    self.sdr_panel.apply_doppler(self._downlink_hz)
+            except Exception:
+                pass
 
         cfg = load_config() or {}
         cfg["gs_lat"] = opts["gs_lat"]
@@ -1451,8 +1488,9 @@ class MainWindow(QtWidgets.QMainWindow):
         gs_lat, gs_lon = self._current_gs
         now = datetime.utcnow()
 
-        if self.use_ntp_chk.isChecked() and self._ntp_time is not None:
-            now = self._ntp_time
+        ntp_now = self._ntp_now()
+        if ntp_now is not None:
+            now = ntp_now
 
         try:
             st = current_state(self._current_tle, now, gs_lat, gs_lon)
@@ -1549,16 +1587,56 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             pass
 
-    def _on_sync_ntp(self):
-        try:
-            t = get_ntp_time()
-            self._ntp_time = t
-            self.ntp_status_label.setText(f"NTP: {t.isoformat()}")
-            self.statusBar().showMessage("NTP sync successful")
+    def _ntp_now(self):
+        """Current UTC time corrected by the last NTP sync, or None.
 
-        except Exception as e:
+        Uses the measured clock offset so tracking keeps advancing; the old code
+        reused the single NTP timestamp, which froze the satellite in place.
+        """
+        if not self.use_ntp_chk.isChecked() or self._ntp_offset is None:
+            return None
+        return _dt.utcnow() + self._ntp_offset
+
+    def _on_sync_ntp(self):
+        # The network request runs on a worker thread so a slow or offline NTP
+        # server can no longer freeze the window.
+        if getattr(self, "_ntp_busy", False):
+            return
+
+        self._ntp_busy = True
+        self.ntp_sync_btn.setEnabled(False)
+        self.ntp_status_label.setText("NTP: syncing...")
+
+        signals = self._ntp_signals
+
+        def work():
+            try:
+                t = get_ntp_time()
+                signals.done.emit(t, "")
+            except Exception as e:
+                signals.done.emit(None, str(e))
+
+        threading.Thread(target=work, name="ntp-sync", daemon=True).start()
+
+    def _on_ntp_result(self, t, error: str):
+        self._ntp_busy = False
+
+        try:
+            self.ntp_sync_btn.setEnabled(True)
+        except Exception:
+            pass
+
+        if t is None:
             self.ntp_status_label.setText("NTP: failed")
-            self.statusBar().showMessage(f"NTP sync failed: {e}")
+            self.statusBar().showMessage(f"NTP sync failed: {error}")
+            return
+
+        self._ntp_time = t
+        self._ntp_offset = t.astimezone(_tz.utc).replace(tzinfo=None) - _dt.utcnow()
+        self.ntp_status_label.setText(f"NTP: {t.isoformat()}")
+        self.statusBar().showMessage(
+            f"NTP sync successful (clock offset {self._ntp_offset.total_seconds():+.3f} s)"
+        )
 
     def closeEvent(self, event: QtGui.QCloseEvent):
         try:

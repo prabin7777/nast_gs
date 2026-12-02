@@ -1,0 +1,4 @@
+earth_bluemarble_4096.jpg
+Source: NASA Earth Observatory / Visible Earth, "Blue Marble" (2002), public domain.
+Obtained via Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Blue_Marble_2002.png
+Resized to 4096x2048 for use as the 3D globe texture.

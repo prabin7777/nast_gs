@@ -2,6 +2,18 @@ import numpy as np
 from scipy.signal import firwin, lfilter, decimate, resample_poly
 
 
+def fm_demod(iq: np.ndarray) -> np.ndarray:
+    """Basic quadrature FM discriminator at the input sample rate.
+
+    Returns instantaneous phase difference (radians/sample), same length as input.
+    """
+    iq = np.asarray(iq, dtype=np.complex64)
+    if iq.size == 0:
+        return np.zeros(0, dtype=np.float32)
+    dphi = np.angle(iq[1:] * np.conj(iq[:-1]))
+    return np.concatenate([[0.0], dphi]).astype(np.float32)
+
+
 def fm_demod_to_audio(
     iq: np.ndarray,
     fs: float = 2400000.0,          # Aligned keyword parameter naming with sdr_panel call
